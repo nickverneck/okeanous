@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 case ${1:-help} in
 native) cargo run --locked --release -p ocean-lab;;
 web|package)
-  cargo build --locked --target wasm32-unknown-unknown --release -p ocean-lab
+  cargo build --locked --no-default-features --target wasm32-unknown-unknown --release -p ocean-lab
   python3 stage_web.py
   wasm-bindgen --target web --out-dir web/pkg "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/ocean-lab.wasm"
   if [[ $1 == package ]]; then

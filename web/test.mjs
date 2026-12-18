@@ -155,7 +155,7 @@ async function run() {
         "immersive-vr" in report.modes &&
         !window.xrDevice,
     );
-    await page.waitForFunction(()=>report.desktopIntervalsMs?.count>=90);
+    await page.waitForFunction(()=>report.desktopIntervalsMs?.count>=240);
     await page.screenshot({path:dir+"/desktop.png"});
     console.log(await page.evaluate(()=>report.desktopIntervalsMs));
     return;
@@ -167,9 +167,16 @@ async function run() {
   await page.evaluate(() => {
     // Read one presented frame per session inside the callback before the browser
     // discards the default drawing buffer. This hook is never shipped.
+    // Count only in the test harness. GL draws include Bevy post-processing.
+    for(const name of ["drawArrays","drawElements","drawArraysInstanced","drawElementsInstanced"]){
+      const gl=WebGL2RenderingContext.prototype;
+      const draw=gl[name];
+      gl[name]=function(...args){window.draws++;return draw.apply(this,args)};
+    }
     const raf = XRSession.prototype.requestAnimationFrame;
     XRSession.prototype.requestAnimationFrame = function (callback) {
       return raf.call(this, (time, frame) => {
+        window.draws=0;
         callback(time, frame);
         const gl = this.renderState.baseLayer?.context;
         if (!gl) return;
@@ -198,6 +205,7 @@ async function run() {
         window.eyes = {
           w,
           h,
+          draws:window.draws,
           left: left.size,
           right: right.size,
           different,
@@ -246,7 +254,13 @@ async function run() {
   await page.screenshot({ path: dir + "/eyes.png" });
   assert(eyes.different > 100, "Identical or empty eyes");
   {
-    assert(eyes.left>500 && eyes.right>500, "Missing shaded ocean");
+    if(!url.searchParams.has("baseline")){
+      assert(eyes.left>500 && eyes.right>500, "Missing shaded ocean");
+      await page.evaluate(()=>{delete window.eyes;window.captureNext=true;});
+      await page.waitForFunction(()=>window.eyes);
+      const later=await page.evaluate(()=>eyes);
+      assert.notDeepEqual([eyes.left,eyes.right],[later.left,later.right],"Static frame");
+    }
     await writeFile(dir + "/timings.json", JSON.stringify(await page.evaluate(()=>({
       xrIntervalsMs:report.xrIntervalsMs, cpuMs:report.cpuMs, gpuMs:report.gpuMs,
       frames:report.frames, nominalHz:report.nominalHz, fps:report.fps, estimatedMissed: report.estimatedMissed

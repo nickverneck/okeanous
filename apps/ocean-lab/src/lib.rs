@@ -67,7 +67,7 @@ pub fn run(floats: bool, diagnostic: u8) {
         option("solver").as_deref() == Some("fft"),
     );
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "spectral")]
 pub fn spectral() {
     start(true, 0, true)
 }
@@ -101,15 +101,13 @@ fn start(floats: bool, diagnostic: u8, fft: bool) {
         _ => 256.,
     };
     let cells = number("cells", quality, 32., 512.) as u32;
-    #[cfg(not(target_arch = "wasm32"))]
-    if fft {
-        let model = spectral_model(sea(preset).environment());
-        app.insert_resource(Snapshot {
-            field: Box::new(model.frame(0.).unwrap()),
-            seconds: 0.,
-        })
-        .insert_resource(FftSolver(model))
-        .add_systems(Update, advance.after(controls).before(follow));
+    #[cfg(feature = "spectral")]
+    {
+        app.insert_resource(Experiment::new(fft))
+            .add_systems(Update, advance.after(controls).before(follow));
+    }
+    if option("baseline").as_deref() != Some("1") {
+        app.add_plugins(OceanPlugin);
     }
     app.insert_resource(Ocean {
         field: sea(preset),
@@ -123,7 +121,6 @@ fn start(floats: bool, diagnostic: u8, fft: bool) {
         paused: false,
         floats,
     })
-    .add_plugins(OceanPlugin)
     .add_systems(Startup, setup)
     .add_systems(Update, (controls, follow).chain().before(OceanUpdate))
     .run();
@@ -253,51 +250,141 @@ fn measure(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "spectral")]
 use okeanous::spectrum::{Band, Spectral};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(feature = "spectral")]
 #[derive(Resource)]
-struct FftSolver(Spectral);
-
-#[cfg(not(target_arch = "wasm32"))]
-fn spectral_model(env: Environment) -> Spectral {
-    let seed = number("seed", 42., 0., 1e9) as u64;
-    let n = (number("fft", 64., 32., 512.) as usize).next_power_of_two();
-    let toward = DVec2::from_angle(number("angle", 75., -360., 360.).to_radians());
-    let mut sea = if option("wind").is_some() {
-        Band::wind_sea(toward * number("wind", 8., 5., 10.), env.gravity, seed)
-    } else {
-        Band {
-            period: number("period", 5., 3., 8.),
-            hs: number("hs", 1., 0.05, 3.),
-            toward,
-            seed,
-            ..default()
-        }
-    };
-    sea.n = n;
-    let swell = Band {
-        length: 256.,
-        period: 8.,
-        hs: 0.65,
-        n,
-        seed: seed + 1,
-        toward: DVec2::from_angle(0.45),
-        ..default()
-    };
-    Spectral::new(
-        env,
-        &[sea, swell][..number("cascades", 2., 1., 2.) as usize],
-    )
-    .expect("peak must lie within resolved frequencies")
+struct Experiment {
+    enabled: bool,
+    bands: [Band; 2],
+    count: usize,
+    solver: Option<Spectral>,
 }
-#[cfg(not(target_arch = "wasm32"))]
-fn advance(o: Res<Ocean>, model: Res<FftSolver>, mut snapshot: ResMut<Snapshot>) {
+#[cfg(feature = "spectral")]
+impl Experiment {
+    fn new(enabled: bool) -> Self {
+        let seed = number("seed", 42., 0., 1e9) as u64;
+        let n = (number("fft", 64., 32., 512.) as usize).next_power_of_two();
+        let toward = DVec2::from_angle(number("angle", 75., -360., 360.).to_radians());
+        let mut sea = if option("wind").is_some() {
+            Band::wind_sea(
+                toward * number("wind", 8., 5., 10.),
+                Environment::default().gravity,
+                seed,
+            )
+        } else {
+            Band {
+                period: number("period", 5., 3., 8.),
+                hs: number("hs", 1., 0.05, 3.),
+                toward,
+                seed,
+                ..default()
+            }
+        };
+        sea.n = n;
+        let swell = Band {
+            length: 256.,
+            period: 8.,
+            hs: 0.65,
+            n,
+            seed: seed + 1,
+            toward: DVec2::from_angle(0.45),
+            ..default()
+        };
+        Self {
+            enabled,
+            bands: [sea, swell],
+            count: number("cascades", 2., 1., 2.) as usize,
+            solver: None,
+        }
+    }
+}
+#[cfg(feature = "spectral")]
+fn advance(
+    o: Res<Ocean>,
+    mut experiment: ResMut<Experiment>,
+    mut c: Commands,
+    snapshot: Option<ResMut<Snapshot>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut windows: Query<&mut Window>,
+) {
+    use KeyCode::*;
+    let e = experiment.as_mut();
+    if keys.just_pressed(KeyF) {
+        e.enabled = !e.enabled;
+    }
+    if !e.enabled {
+        if snapshot.is_some() {
+            c.remove_resource::<Snapshot>();
+        }
+        if let Ok(mut window) = windows.single_mut() {
+            set_title(
+                &mut window,
+                "Gerstner   /   P sea    F FFT    V view    Space pause".to_string(),
+            );
+        }
+        return;
+    }
+    let old = e.bands[0];
+    let b = &mut e.bands[0];
+    if keys.just_pressed(KeyH) {
+        b.hs = if b.hs >= 2.5 { 0.25 } else { b.hs + 0.25 };
+    }
+    if keys.just_pressed(KeyT) {
+        b.period = if b.period >= 8. { 3. } else { b.period + 0.5 };
+    }
+    if keys.just_pressed(KeyD) {
+        b.toward = DVec2::from_angle(0.25).rotate(b.toward);
+    }
+    if keys.just_pressed(KeyS) {
+        b.seed += 1;
+    }
+    if keys.just_pressed(KeyC) {
+        e.count = 3 - e.count;
+        e.solver = None;
+    }
+    if old.hs != b.hs || old.period != b.period || old.toward != b.toward || old.seed != b.seed {
+        e.solver = None;
+    }
+    let rebuild = e.solver.is_none();
+    if rebuild {
+        e.solver = Some(
+            Spectral::new(o.field.environment(), &e.bands[..e.count])
+                .expect("peak must lie within resolved frequencies"),
+        );
+    }
     let t = (o.seconds * 30.).floor() / 30.;
-    if t != snapshot.seconds {
-        *snapshot = Snapshot {
-            field: Box::new(model.0.frame(t).unwrap()),
+    if rebuild || snapshot.as_ref().is_none_or(|s| s.seconds != t) {
+        let frame = e.solver.as_ref().unwrap().frame(t).unwrap();
+        let next = Snapshot {
+            field: Box::new(frame),
             seconds: t,
         };
+        if let Some(mut snapshot) = snapshot {
+            *snapshot = next;
+        } else {
+            c.insert_resource(next);
+        }
+    }
+    if let Ok(mut window) = windows.single_mut() {
+        let b = e.bands[0];
+        set_title(
+            &mut window,
+            format!(
+                "FFT   /   H {:.2} m    T {:.1} s    D {:.0}°    S {}    C {}    F Gerstner",
+                b.hs,
+                b.period,
+                b.toward.to_angle().to_degrees(),
+                b.seed,
+                e.count
+            ),
+        );
+    }
+}
+#[cfg(feature = "spectral")]
+fn set_title(window: &mut Window, label: String) {
+    let title = format!("Okeanous  /  {label}");
+    if window.title != title {
+        window.title = title;
     }
 }

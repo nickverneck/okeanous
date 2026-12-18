@@ -17,6 +17,10 @@ bevy_wxr = { git = "https://github.com/nickverneck/bevy_oxr.git", rev = "890e5fa
 js-sys = "0.3"
 wasm-bindgen = "=0.2.130"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies.okeanous]
-workspace = true
-features = ["spectrum"]
+[features]
+default = ["spectral"]
+spectral = ["okeanous/spectrum"]
+
+[[example]]
+name = "spectral_ocean"
+required-features = ["spectral"]
