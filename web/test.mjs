@@ -9,7 +9,7 @@ const injection = process.argv.includes("--injection");
 const url = new URL(process.env.XR_URL || "http://localhost:8042/");
 if (!smoke) url.searchParams.set("iwer", "");
 
-const dir = `artifacts/${benchmark ? "benchmark" : smoke ? "smoke" : injection ? "injection" : (url.searchParams.get("scene")?.replace(/[^a-z]/g,"") || "stereo")}`;
+const dir = `artifacts/${benchmark ? (process.env.LARGE ? "large" : "benchmark") : smoke ? "smoke" : injection ? "injection" : (url.searchParams.get("scene")?.replace(/[^a-z]/g,"") || "stereo")}`;
 await mkdir(dir, { recursive: true });
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
@@ -18,7 +18,7 @@ const browser = await chromium.launch({
     ? []
     : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
 });
-const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+const page = await browser.newPage({ viewport: process.env.LARGE ? { width: 3456, height: 1728 } : { width: 960, height: 540 } });
 page.setDefaultTimeout(60000);
 const errors = [],
   log = [];
@@ -146,6 +146,13 @@ async function run() {
     assert(protectedRuntime, "Replaced an existing immersive runtime");
     return;
   }
+  if(process.env.LARGE){
+    await page.route(url.href,async route=>{
+      const response=await route.fetch();
+      const body=(await response.text()).replace('width="960" height="540"','width="3456" height="1728"');
+      await route.fulfill({response,body});
+    });
+  }
   await page.goto(url.href);
   if (smoke) {
     await page.waitForFunction(
@@ -178,6 +185,9 @@ async function run() {
       return raf.call(this, (time, frame) => {
         window.draws=0;
         callback(time, frame);
+        if(window.report?.running && report.frames%30===0 && report.frames>=60 && report.gpuMs!=null){
+          (window.timers??=[]).push(report.gpuMs);
+        }
         const gl = this.renderState.baseLayer?.context;
         if (!gl) return;
         const error = gl.getError();
@@ -247,6 +257,7 @@ async function run() {
   await page.waitForFunction(() => window.eyes);
   const eyes = await page.evaluate(() => window.eyes);
   console.log({ metrics, eyes });
+  if(process.env.LARGE)assert.deepEqual([eyes.w,eyes.h],[3456,1728]);
   await writeFile(
     dir + "/metrics.json",
     JSON.stringify({ browser: browser.version(), metrics, eyes }, null, 2),
@@ -262,7 +273,7 @@ async function run() {
       assert.notDeepEqual([eyes.left,eyes.right],[later.left,later.right],"Static frame");
     }
     await writeFile(dir + "/timings.json", JSON.stringify(await page.evaluate(()=>({
-      xrIntervalsMs:report.xrIntervalsMs, cpuMs:report.cpuMs, gpuMs:report.gpuMs,
+      xrIntervalsMs:report.xrIntervalsMs, cpuMs:report.cpuMs, gpuMs:report.gpuMs,gpuPollsMs:window.timers,
       frames:report.frames, nominalHz:report.nominalHz, fps:report.fps, estimatedMissed: report.estimatedMissed
     })),null,2));
     assert(eyes.left > 1 && eyes.right > 1, "Flat eye image");

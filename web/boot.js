@@ -5,7 +5,10 @@ window.xrOptions=Object.fromEntries(params);
 const report={options:xrOptions,embedded:params.has("iwer")};
 for(const [key,value] of [["preset","1"],["cells","144"]]){
   const menu=$("#"+key);
-  menu.value=params.get(key)??value;
+  const grid={minimal:"80",vr:"144",balanced:"208",desktop:"256",high:"384",research:"512"};
+  const selected=params.get(key)??(key==="cells"?grid[params.get("quality")]:null)??value;
+  if(key==="cells" && !Array.from(menu.options).some(o=>o.value===selected))menu.add(new Option(selected,selected));
+  menu.value=selected;
   menu.onchange=()=>{params.set(key,menu.value);location.search=params};
 }
 const status=text=>$("#status").textContent=text;

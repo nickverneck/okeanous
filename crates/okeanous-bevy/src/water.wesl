@@ -69,13 +69,15 @@ fn fragment(v: Outputs) -> @location(0) vec4<f32> {
     var n = normalize(v.normal);
     if (ocean.info.z==1.) {return vec4<f32>(0.5+0.5*n,1.);}
     if (ocean.info.z==2.) {return vec4<f32>(mix(vec3<f32>(0.01,0.03,0.22),vec3<f32>(0.12,1.,0.73),0.5+v.world.y-ocean.info.y),1.);}
-    let q = v.world.xz;
-    let t = ocean.info.w;
-    let x = dot(q,vec2<f32>(7.2,18.3))-13.*t;
-    let z = dot(q,vec2<f32>(-9.7,9.2))-10.*t;
-    let detail = vec2<f32>(sin(x+1.3*sin(z)),cos(z+1.2*sin(x))) + 0.5*vec2<f32>(sin(2.3*z+x),cos(z-1.6*x));
-    let weight = (1.-smoothstep(4.,25.,length(delta)))*0.033;
-    n = normalize(n+weight*vec3<f32>(detail.x,0.,detail.y));
+    if (ocean.info.w >= 0.) {
+        let q = v.world.xz;
+        let t = ocean.info.w;
+        let x = dot(q,vec2<f32>(7.2,18.3))-13.*t;
+        let z = dot(q,vec2<f32>(-9.7,9.2))-10.*t;
+        let detail = vec2<f32>(sin(x+1.3*sin(z)),cos(z+1.2*sin(x))) + 0.5*vec2<f32>(sin(2.3*z+x),cos(z-1.6*x));
+        let weight = (1.-smoothstep(4.,25.,length(delta)))*0.033;
+        n = normalize(n+weight*vec3<f32>(detail.x,0.,detail.y));
+    }
     let r = reflect(-eye,n);
     let fresnel = 0.0204+0.9796*pow(1.-clamp(dot(n,eye),0.,1.),5.);
     let body = mix(vec3<f32>(0.002,0.045,0.087),vec3<f32>(0.014,0.32,0.31),clamp(0.2+0.65*(v.world.y-ocean.info.y)+0.35*dot(n,sun),0.,1.));

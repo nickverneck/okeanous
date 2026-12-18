@@ -54,7 +54,11 @@ impl Parameters {
             waves.len() as f32,
             env.level as f32,
             o.diagnostic as f32,
-            o.seconds.rem_euclid(4096.) as f32,
+            if o.cells <= 80 || waves.is_empty() {
+                -1.
+            } else {
+                o.seconds.rem_euclid(4096.) as f32
+            },
         );
         for (i, m) in waves.iter().enumerate() {
             // Keep the large phase accumulation in f64 outside the vertex stage.
@@ -93,8 +97,6 @@ impl Material for Water {
 }
 #[derive(Component)]
 struct Sheet;
-#[derive(Component)]
-struct Sky;
 fn grid(n: u32) -> Mesh {
     assert!((16..=1024).contains(&n));
     let mut p = Vec::new();
@@ -141,7 +143,6 @@ fn setup(
         .with_inverted_winding()
         .unwrap();
     c.spawn((
-        Sky,
         Mesh3d(meshes.add(sphere)),
         MeshMaterial3d(mats.add(Water {
             params: Parameters {
@@ -158,10 +159,7 @@ fn update(
     snapshot: Option<Res<Snapshot>>,
     mut previous: Local<Option<Vec2>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    mut parts: Query<
-        (&MeshMaterial3d<Water>, &Mesh3d, &mut Transform, Has<Sheet>),
-        Or<(With<Sheet>, With<Sky>)>,
-    >,
+    mut parts: Query<(&MeshMaterial3d<Water>, &Mesh3d, &mut Transform, Has<Sheet>)>,
 ) {
     let mut center = Vec3::ZERO;
     let mut count = 0;
