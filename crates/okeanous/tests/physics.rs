@@ -118,3 +118,21 @@ fn sinusoid_travels_one_period() {
         assert!((s.position.y - m.amplitude).abs() < 1e-12);
     }
 }
+
+#[test]
+fn steep_single_mode_is_invertible() {
+    let wave = Wave {
+        amplitude: 0.949,
+        wavelength: std::f64::consts::TAU,
+        chop: 1.,
+        direction: DVec2::X,
+        phase: 0.,
+    };
+    let field = Analytical::new(Environment::default(), &[wave]).unwrap();
+    for i in 0..2048 {
+        let q = DVec2::X * (i as f64 * wave.wavelength / 2048.);
+        let p = field.forward(q, 0.).position;
+        let recovered = field.surface(DVec2::X * p.x, 0.).unwrap();
+        assert!(p.distance(recovered.position) < 3e-9);
+    }
+}

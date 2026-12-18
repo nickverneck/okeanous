@@ -152,6 +152,17 @@ impl Spectral {
         }
         Ok(Self { env, plans })
     }
+    /// Cache two frames for linear time interpolation without repeating FFTs
+    /// per query. Choose a step small relative to the shortest resolved period.
+    pub fn interval(&self, start: f64, end: f64) -> Result<Interval, Error> {
+        if end <= start {
+            return Err(Error::Invalid);
+        }
+        Ok(Interval {
+            a: self.frame(start)?,
+            b: self.frame(end)?,
+        })
+    }
     pub fn bins(&self) -> impl Iterator<Item = &Bin> {
         self.plans.iter().flat_map(|p| p.bins.iter())
     }
@@ -237,18 +248,71 @@ impl OceanField for Frame {
         if t != self.t {
             return Err(Error::OutsideTime);
         }
-        let v = self.tiles.iter().map(|g| g.interpolate(xz)).sum::<DVec3>();
-        Ok(Surface {
+        Ok(self.at(xz, self.values(xz)))
+    }
+}
+impl Frame {
+    fn values(&self, xz: DVec2) -> DVec3 {
+        self.tiles.iter().map(|g| g.interpolate(xz)).sum()
+    }
+    fn at(&self, xz: DVec2, v: DVec3) -> Surface {
+        Surface {
             position: DVec3::new(xz.x, v.y + self.env.level, xz.y),
             normal: DVec3::new(v.x, 1., v.z).normalize(),
             velocity: None,
             acceleration: None,
-        })
+        }
+    }
+}
+/// Linear time interpolation of elevation and unnormalized slopes. No extrapolation.
+pub struct Interval {
+    a: Frame,
+    b: Frame,
+}
+impl OceanField for Interval {
+    fn environment(&self) -> Environment {
+        self.a.env
+    }
+    fn capabilities(&self) -> Capabilities {
+        self.a.capabilities()
+    }
+    fn surface(&self, xz: DVec2, t: f64) -> Result<Surface, Error> {
+        if !xz.is_finite() || !t.is_finite() {
+            return Err(Error::Invalid);
+        }
+        if !(self.a.t..=self.b.t).contains(&t) {
+            return Err(Error::OutsideTime);
+        }
+        let r = (t - self.a.t) / (self.b.t - self.a.t);
+        Ok(self.a.at(xz, self.a.values(xz).lerp(self.b.values(xz), r)))
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn crossing_systems_and_time_interpolation() {
+        let b = Band::default();
+        let swell = Band {
+            length: 256.,
+            hs: 0.8,
+            period: 8.,
+            toward: DVec2::X,
+            seed: 2,
+            ..b
+        };
+        let build = |bands: &[Band]| Spectral::new(Environment::default(), bands).unwrap();
+        let sea = build(&[b, swell]);
+        let at =
+            |field: &dyn OceanField, t| field.surface(DVec2::new(3.2, -9.7), t).unwrap().position.y;
+        let h = |b| at(&build(&[b]).frame(0.).unwrap(), 0.);
+        let interval = sea.interval(0., 0.02).unwrap();
+        assert!((at(&interval, 0.) - h(b) - h(swell)).abs() < 1e-12);
+        assert!(
+            (at(&interval, 0.01) - 0.5 * (at(&interval, 0.) + at(&interval, 0.02))).abs() < 1e-12
+        );
+        assert_eq!(interval.surface(DVec2::ZERO, 0.03), Err(Error::OutsideTime));
+    }
     #[test]
     fn fft_matches_direct_sum_and_energy() {
         let b = Band::default();
