@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+case ${1:-help} in
+native) cargo run --locked --release -p ocean-lab;;
+web|package)
+  cargo build --locked --target wasm32-unknown-unknown --release -p ocean-lab
+  python3 stage_web.py
+  wasm-bindgen --target web --out-dir web/pkg "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/ocean-lab.wasm"
+  if [[ $1 == package ]]; then
+    mkdir -p dist/pkg
+    cp LICENSE-* web/index.html dist/
+    sed '/import(".\/emulate.js")/d;s/embedded:params.has("iwer")/embedded:false/' web/boot.js >dist/boot.js
+    cp -r web/pkg/{xr,ocean-lab.js,ocean-lab_bg.wasm} dist/pkg/
+    python3 -m zipfile -c headset.zip dist serve.py docs/xr-integration.md
+  fi;;
+serve) exec python3 serve.py;;
+lan)
+  export HOST=${HOST:-$(ip -4 route get 1.1.1.1 | awk '{print $7;exit}')} PORT=${PORT:-8444}
+  if [[ -z ${CERT:-} && -z ${KEY:-} ]]; then
+    [[ "$HOST" =~ ^[0-9.]+$ ]] || exit 1
+    d=".tls/$HOST"
+    if [[ ! -e "$d/server.pem" ]]; then
+      umask 077
+      mkdir -p "$d"
+      (
+        cd "$d"
+        trap 'rm -f root.key' EXIT
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 -subj "/CN=Okeanous local test $HOST" -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign -keyout root.key -out root.crt
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=$HOST" -keyout server.key -out server.csr
+        printf 'subjectAltName=IP:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$HOST" >extensions
+        openssl x509 -req -in server.csr -CA root.crt -CAkey root.key -days 29 -extfile extensions -out server.pem
+      )
+    fi
+    export CERT="$d/server.pem" KEY="$d/server.key"
+    echo "Test trust anchor $d/root.crt"
+    openssl x509 -in "$d/root.crt" -noout -sha256 -fingerprint
+  fi
+  exec python3 serve.py;;
+smoke|xr|benchmark)
+  flags=()
+  if [[ $1 == smoke ]]; then flags+=(--smoke); fi
+  if [[ $1 == benchmark ]]; then flags+=(--benchmark); fi
+  npm --prefix web test -- "${flags[@]}";;
+bench-native) OCEAN_BENCH=1 cargo run --locked --release -p ocean-lab;;
+validate) cargo test --workspace --locked --all-features;;
+*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | validate';;
+esac
