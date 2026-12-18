@@ -43,6 +43,8 @@ smoke|xr|benchmark)
   if [[ $1 == benchmark ]]; then flags+=(--benchmark); fi
   npm --prefix web test -- "${flags[@]}";;
 bench-native) OCEAN_BENCH=1 cargo run --locked --release -p ocean-lab;;
+parity) OCEAN_FIXTURE="$PWD/target/parity.bin" cargo test --locked --workspace --lib packed_parameters; node web/parity.mjs;;
+cpu|csv) cargo run --locked --quiet --release -p okeanous --features spectrum --example reference -- "$1";;
 validate) cargo test --workspace --locked --all-features;;
 *) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | validate';;
 esac

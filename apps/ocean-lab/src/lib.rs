@@ -1,7 +1,7 @@
 //! Shared Ocean Lab desktop and immersive scene.
 use bevy::prelude::*;
 use okeanous::{Analytical, DVec2, Environment, OceanField, Wave};
-use okeanous_bevy::{Ocean, OceanPlugin, OceanUpdate};
+use okeanous_bevy::{Ocean, OceanPlugin, OceanUpdate, Snapshot};
 
 #[cfg(target_arch = "wasm32")]
 fn option(key: &str) -> Option<String> {
@@ -61,6 +61,17 @@ fn sea(preset: usize) -> Analytical {
     Analytical::new(env, &waves).unwrap()
 }
 pub fn run(floats: bool, diagnostic: u8) {
+    start(
+        floats,
+        diagnostic,
+        option("solver").as_deref() == Some("fft"),
+    );
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spectral() {
+    start(true, 0, true)
+}
+fn start(floats: bool, diagnostic: u8, fft: bool) {
     #[cfg(target_arch = "wasm32")]
     let mut app = bevy_wxr::app(bevy_wxr::Backend::Auto);
     #[cfg(not(target_arch = "wasm32"))]
@@ -86,10 +97,20 @@ pub fn run(floats: bool, diagnostic: u8) {
         Some("desktop") => 256.,
         Some("high") => 384.,
         Some("research") => 512.,
-        _ if cfg!(target_arch = "wasm32") => 144.,
+        _ if fft || cfg!(target_arch = "wasm32") => 144.,
         _ => 256.,
     };
     let cells = number("cells", quality, 32., 512.) as u32;
+    #[cfg(not(target_arch = "wasm32"))]
+    if fft {
+        let model = spectral_model(sea(preset).environment());
+        app.insert_resource(Snapshot {
+            field: Box::new(model.frame(0.).unwrap()),
+            seconds: 0.,
+        })
+        .insert_resource(FftSolver(model))
+        .add_systems(Update, advance.after(controls).before(follow));
+    }
     app.insert_resource(Ocean {
         field: sea(preset),
         seconds: 0.,
@@ -148,9 +169,17 @@ fn setup(
         ));
     }
 }
-fn follow(o: Res<Ocean>, mut markers: Query<(&Marker, &mut Transform)>) {
+fn follow(
+    o: Res<Ocean>,
+    snapshot: Option<Res<Snapshot>>,
+    mut markers: Query<(&Marker, &mut Transform)>,
+) {
+    let (field, t): (&dyn OceanField, f64) = match snapshot.as_ref() {
+        Some(s) => (s.field.as_ref(), s.seconds),
+        None => (&o.field, o.seconds),
+    };
     for (m, mut pose) in &mut markers {
-        if let Ok(s) = o.field.surface(m.0, o.seconds) {
+        if let Ok(s) = field.surface(m.0, t) {
             pose.translation = s.position.as_vec3();
             pose.rotation = Quat::from_rotation_arc(Vec3::Y, s.normal.as_vec3());
         }
@@ -221,5 +250,54 @@ fn measure(
             frames[149], frames[284], frames[296]
         );
         exit.write(AppExit::Success);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use okeanous::spectrum::{Band, Spectral};
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Resource)]
+struct FftSolver(Spectral);
+
+#[cfg(not(target_arch = "wasm32"))]
+fn spectral_model(env: Environment) -> Spectral {
+    let seed = number("seed", 42., 0., 1e9) as u64;
+    let n = (number("fft", 64., 32., 512.) as usize).next_power_of_two();
+    let toward = DVec2::from_angle(number("angle", 75., -360., 360.).to_radians());
+    let mut sea = if option("wind").is_some() {
+        Band::wind_sea(toward * number("wind", 8., 5., 10.), env.gravity, seed)
+    } else {
+        Band {
+            period: number("period", 5., 3., 8.),
+            hs: number("hs", 1., 0.05, 3.),
+            toward,
+            seed,
+            ..default()
+        }
+    };
+    sea.n = n;
+    let swell = Band {
+        length: 256.,
+        period: 8.,
+        hs: 0.65,
+        n,
+        seed: seed + 1,
+        toward: DVec2::from_angle(0.45),
+        ..default()
+    };
+    Spectral::new(
+        env,
+        &[sea, swell][..number("cascades", 2., 1., 2.) as usize],
+    )
+    .expect("peak must lie within resolved frequencies")
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn advance(o: Res<Ocean>, model: Res<FftSolver>, mut snapshot: ResMut<Snapshot>) {
+    let t = (o.seconds * 30.).floor() / 30.;
+    if t != snapshot.seconds {
+        *snapshot = Snapshot {
+            field: Box::new(model.0.frame(t).unwrap()),
+            seconds: t,
+        };
     }
 }

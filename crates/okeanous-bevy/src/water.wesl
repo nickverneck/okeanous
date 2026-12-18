@@ -19,10 +19,9 @@ struct Outputs {
     @location(2) compression: f32,
 }
 
-@vertex
-fn vertex(input: Vertex) -> Outputs {
-    let v = decompress_vertex(input,input.instance_index);
-    var p = v.position;
+struct Displacement { position: vec3<f32>, normal: vec3<f32> }
+fn displace(position: vec3<f32>) -> Displacement {
+    var p = position;
     p.y += ocean.info.y;
     var dx = vec3<f32>(1.,0.,0.);
     var dz = vec3<f32>(0.,0.,1.);
@@ -30,7 +29,7 @@ fn vertex(input: Vertex) -> Outputs {
         let m = ocean.waves[i];
         let a = ocean.shape[i].x;
         let r = ocean.shape[i].y;
-        let theta = m.z*dot(m.xy,v.position.xz)+m.w;
+        let theta = m.z*dot(m.xy,position.xz)+m.w;
         let s = sin(theta);
         let c = cos(theta);
         let dir = vec3<f32>(m.x,0.,m.y);
@@ -39,8 +38,16 @@ fn vertex(input: Vertex) -> Outputs {
         dx += m.x*dp;
         dz += m.y*dp;
     }
+    return Displacement(p,cross(dz,dx));
+}
+
+@vertex
+fn vertex(input: Vertex) -> Outputs {
+    let v = decompress_vertex(input,input.instance_index);
+    let displacement = displace(v.position);
+    let p = displacement.position;
     let world = (get_world_from_local(input.instance_index)*vec4<f32>(p,1.)).xyz;
-    let n = cross(dz,dx);
+    let n = select(displacement.normal,v.normal,ocean.info.x==0.);
     return Outputs(position_world_to_clip(world), world, normalize(n), 1.-n.y);
 }
 

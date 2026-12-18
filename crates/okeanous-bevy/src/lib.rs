@@ -10,6 +10,13 @@ use bevy::{
 use okeanous::{Analytical, DVec2, OceanField};
 
 pub const MAX_WAVES: usize = 12;
+/// Optional CPU snapshot. Replaces analytical displacement for rendering and
+/// should also be used for physics at the indicated time.
+#[derive(Resource)]
+pub struct Snapshot {
+    pub field: Box<dyn OceanField>,
+    pub seconds: f64,
+}
 #[derive(Resource)]
 pub struct Ocean {
     pub field: Analytical,
@@ -147,9 +154,12 @@ fn setup(
 fn update(
     o: Res<Ocean>,
     mut mats: ResMut<Assets<Water>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    snapshot: Option<Res<Snapshot>>,
+    mut previous: Local<Option<Vec2>>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut parts: Query<
-        (&MeshMaterial3d<Water>, &mut Transform, Has<Sheet>),
+        (&MeshMaterial3d<Water>, &Mesh3d, &mut Transform, Has<Sheet>),
         Or<(With<Sheet>, With<Sky>)>,
     >,
 ) {
@@ -162,14 +172,110 @@ fn update(
         }
     }
     center /= count.max(1) as f32;
-    for (mat, mut pose, sheet) in &mut parts {
+    for (mat, mesh, mut pose, sheet) in &mut parts {
         if sheet {
             let origin = (center.xz() / 2.).round() * 2.;
             pose.translation = Vec3::new(origin.x, 0., origin.y);
             let mut water = mats.get_mut(&mat.0).unwrap();
-            water.params = Parameters::from_ocean(&o, origin.as_dvec2());
+            if let Some(snapshot) = snapshot.as_ref() {
+                let level = snapshot.field.environment().level;
+                water.params.info = Vec4::new(
+                    0.,
+                    level as f32,
+                    o.diagnostic as f32,
+                    snapshot.seconds as f32,
+                );
+                if snapshot.is_changed() || *previous != Some(origin) {
+                    let mut grid = meshes.get_mut(&mesh.0).unwrap();
+                    let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
+                        grid.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+                    else {
+                        unreachable!()
+                    };
+                    let mut normals = Vec::with_capacity(positions.len());
+                    for point in positions {
+                        let xz = origin + Vec2::new(point[0], point[2]);
+                        let s = snapshot
+                            .field
+                            .surface(xz.as_dvec2(), snapshot.seconds)
+                            .expect("snapshot must cover grid");
+                        point[1] = (s.position.y - level) as f32;
+                        normals.push(s.normal.as_vec3().to_array());
+                    }
+                    grid.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+                    *previous = Some(origin);
+                }
+            } else {
+                if previous.take().is_some() {
+                    *meshes.get_mut(&mesh.0).unwrap() = grid(o.cells);
+                }
+                water.params = Parameters::from_ocean(&o, origin.as_dvec2());
+            }
         } else {
             pose.translation = center;
         }
+    }
+}
+
+#[test]
+fn packed_parameters() {
+    use okeanous::{Environment, Wave};
+    let env = Environment {
+        current: DVec2::new(1., -0.4),
+        level: -1.,
+        ..default()
+    };
+    let modes: Vec<_> = (0..8)
+        .map(|i| {
+            let u = i as f64;
+            Wave {
+                direction: DVec2::from_angle(1.3 * u),
+                amplitude: 0.09,
+                wavelength: 3. + u,
+                phase: u,
+                chop: 0.55,
+            }
+        })
+        .collect();
+    let ocean = Ocean {
+        field: Analytical::new(env, &modes).unwrap(),
+        seconds: 12003.1,
+        cells: 144,
+        diagnostic: 0,
+    };
+    let origin = DVec2::new(504., -378.);
+    let params = Parameters::from_ocean(&ocean, origin);
+    let mut data = Vec::new();
+    for v in std::iter::once(params.info)
+        .chain(params.waves)
+        .chain(params.shape)
+    {
+        data.extend(v.to_array());
+    }
+    for i in 0..256 {
+        let xz = DVec2::new((i % 16) as f64 - 8., (i / 16) as f64 - 8.);
+        let s = ocean
+            .field
+            .forward(origin + xz - env.current * ocean.seconds, ocean.seconds);
+        let local = s.position - okeanous::DVec3::new(origin.x, 0., origin.y);
+        let mut p = Vec3::new(xz.x as f32, params.info.y, xz.y as f32);
+        for j in 0..modes.len() {
+            let m = params.waves[j];
+            let (sin, cos) = (m.z * m.xy().dot(xz.as_vec2()) + m.w).sin_cos();
+            p += Vec3::new(m.x, 0., m.y) * params.shape[j].y * cos
+                + Vec3::Y * params.shape[j].x * sin;
+        }
+        assert!(p.distance(local.as_vec3()) < 5e-6);
+        data.extend(local.as_vec3().to_array());
+        data.extend(s.normal.as_vec3().to_array());
+    }
+    if let Some(path) = std::env::var_os("OCEAN_FIXTURE") {
+        std::fs::write(
+            path,
+            data.iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
     }
 }

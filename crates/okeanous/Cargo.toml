@@ -10,3 +10,7 @@ rustfft = { version = "6.4.1", optional = true }
 
 [features]
 spectrum = ["dep:rustfft"]
+
+[[example]]
+name="reference"
+required-features=["spectrum"]
