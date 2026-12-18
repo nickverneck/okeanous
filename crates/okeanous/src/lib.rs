@@ -248,3 +248,6 @@ impl OceanField for Analytical {
         Err(Error::NoConvergence)
     }
 }
+
+#[cfg(feature = "spectrum")]
+pub mod spectrum;

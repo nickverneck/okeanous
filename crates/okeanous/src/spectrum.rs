@@ -1,0 +1,273 @@
+//! Seeded directional JONSWAP. Each cascade is a periodic, linear, vertical
+//! displacement field. Independent component heights combine in quadrature.
+use super::*;
+use rustfft::{Fft, FftPlanner, num_complex::Complex64};
+use std::sync::Arc;
+
+/// A single sea or swell system. Length and significant height in m, period in s.
+#[derive(Clone, Copy, Debug)]
+pub struct Band {
+    pub n: usize,
+    pub length: f64,
+    pub hs: f64,
+    pub period: f64,
+    pub gamma: f64,
+    pub toward: DVec2,
+    pub seed: u64,
+}
+impl Default for Band {
+    fn default() -> Self {
+        Self {
+            n: 64,
+            length: 128.,
+            hs: 1.,
+            period: 5.,
+            gamma: 3.3,
+            toward: DVec2::Y,
+            seed: 42,
+        }
+    }
+}
+impl Band {
+    /// Fully developed Pierson–Moskowitz approximation from positive wind at 10 m.
+    pub fn wind_sea(wind: DVec2, gravity: f64, seed: u64) -> Self {
+        let u = wind.length();
+        Self {
+            toward: wind,
+            hs: 0.22 * u * u / gravity,
+            period: 7.7 * u / gravity,
+            gamma: 1.,
+            seed,
+            ..Self::default()
+        }
+    }
+}
+/// Spectral power per discrete cell, after truncation and normalization.
+#[derive(Clone, Copy, Debug)]
+pub struct Bin {
+    pub wavevector: DVec2,
+    pub omega: f64,
+    pub variance: f64,
+    phase: f64,
+    index: usize,
+}
+struct Plan {
+    band: Band,
+    bins: Vec<Bin>,
+    fft: Arc<dyn Fft<f64>>,
+}
+/// Reusable inverse FFT plans and phase realizations.
+pub struct Spectral {
+    env: Environment,
+    plans: Vec<Plan>,
+}
+fn phase(state: &mut u64) -> f64 {
+    // SplitMix64, mapped to one full turn.
+    *state = state.wrapping_add(0x9e3779b97f4a7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+    ((z ^ (z >> 31)) >> 11) as f64 * (TAU / 9007199254740992.)
+}
+impl Spectral {
+    pub fn new(env: Environment, bands: &[Band]) -> Result<Self, Error> {
+        env.validate()?;
+        if bands.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let mut planner = FftPlanner::new();
+        let mut plans = vec![];
+        for &band in bands {
+            let Band {
+                n,
+                length,
+                hs,
+                period,
+                gamma,
+                toward,
+                mut seed,
+            } = band;
+            if !n.is_power_of_two()
+                || !(8..=1024).contains(&n)
+                || ![length, hs, period, gamma]
+                    .iter()
+                    .all(|v| v.is_finite() && *v > 0.)
+            {
+                return Err(Error::Invalid);
+            }
+            let dir = toward.try_normalize().ok_or(Error::Invalid)?;
+            let dk = TAU / length;
+            let peak = TAU / period;
+            let mut bins = vec![];
+            let mut sum = 0.;
+            let half = n as i32 / 2;
+            if peak < env.dispersion(dk).0 || peak > env.dispersion(dk * (half - 1) as f64).0 {
+                return Err(Error::Invalid);
+            }
+            for y in 1 - half..half {
+                for x in 1 - half..half {
+                    let wavevector = DVec2::new(x as f64, y as f64) * dk;
+                    let k = wavevector.length();
+                    if k == 0. || k >= dk * half as f64 {
+                        continue;
+                    }
+                    let spread = (wavevector.dot(dir) / k).max(0.).powi(4);
+                    if spread == 0. {
+                        continue;
+                    }
+                    let (w, cg) = env.dispersion(k);
+                    let sigma = if w <= peak { 0.07 } else { 0.09 };
+                    let b = (-0.5 * ((w / peak - 1.) / sigma).powi(2)).exp();
+                    let variance = w.powi(-5)
+                        * (-1.25 * (peak / w).powi(4)).exp()
+                        * gamma.powf(b)
+                        * spread
+                        * cg
+                        / k
+                        * dk
+                        * dk;
+                    let index =
+                        y.rem_euclid(n as i32) as usize * n + x.rem_euclid(n as i32) as usize;
+                    sum += variance;
+                    bins.push(Bin {
+                        wavevector,
+                        omega: w + wavevector.dot(env.current),
+                        variance,
+                        phase: phase(&mut seed),
+                        index,
+                    });
+                }
+            }
+            if !sum.is_finite() || sum <= 0. {
+                return Err(Error::Invalid);
+            }
+            for b in &mut bins {
+                b.variance = b.variance / sum * (hs / 4.).powi(2);
+            }
+            plans.push(Plan {
+                band,
+                bins,
+                fft: planner.plan_fft_inverse(n),
+            });
+        }
+        Ok(Self { env, plans })
+    }
+    pub fn bins(&self) -> impl Iterator<Item = &Bin> {
+        self.plans.iter().flat_map(|p| p.bins.iter())
+    }
+    /// Generate one shared frame, once per simulation tick.
+    pub fn frame(&self, t: f64) -> Result<Frame, Error> {
+        if !t.is_finite() {
+            return Err(Error::Invalid);
+        }
+        let mut tiles = vec![];
+        for p in &self.plans {
+            let n = p.band.n;
+            let mut data = vec![Complex64::default(); n * n];
+            for b in &p.bins {
+                data[b.index] =
+                    Complex64::from_polar((2. * b.variance).sqrt(), b.phase - b.omega * t);
+            }
+            // Unnormalized inverse: each positive-going coefficient contributes a cosine.
+            let mut scratch = vec![Complex64::default(); p.fft.get_inplace_scratch_len()];
+            for _ in 0..2 {
+                p.fft.process_with_scratch(&mut data, &mut scratch);
+                for i in 0..n {
+                    for j in 0..i {
+                        data.swap(i * n + j, j * n + i);
+                    }
+                }
+            }
+            tiles.push(Tile {
+                band: p.band,
+                h: data.iter().map(|v| v.re).collect(),
+            });
+        }
+        Ok(Frame {
+            t,
+            env: self.env,
+            tiles,
+        })
+    }
+}
+struct Tile {
+    band: Band,
+    h: Vec<f64>,
+}
+impl Tile {
+    fn interpolate(&self, xz: DVec2) -> DVec3 {
+        let n = self.band.n;
+        let scale = n as f64 / self.band.length;
+        let u = (xz * scale).rem_euclid(DVec2::splat(n as f64));
+        let (x, y) = (u.x.floor() as usize, u.y.floor() as usize);
+        let value = |x: usize, y: usize| self.h[y % n * n + x % n];
+        let (a, b, c, d) = (
+            value(x, y),
+            value(x + 1, y),
+            value(x, y + 1),
+            value(x + 1, y + 1),
+        );
+        let f = u.fract();
+        let dx = (b - a) * (1. - f.y) + (d - c) * f.y;
+        let dz = (c - a) * (1. - f.x) + (d - b) * f.x;
+        DVec3::new(-scale * dx, a + (c - a) * f.y + dx * f.x, -scale * dz)
+    }
+}
+/// Immutable snapshot. Samples at a different time explicitly fail.
+pub struct Frame {
+    t: f64,
+    env: Environment,
+    tiles: Vec<Tile>,
+}
+impl OceanField for Frame {
+    fn environment(&self) -> Environment {
+        self.env
+    }
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            surface_motion: false,
+            hydrostatic: false,
+            fluid_velocity: false,
+        }
+    }
+    fn surface(&self, xz: DVec2, t: f64) -> Result<Surface, Error> {
+        if !xz.is_finite() {
+            return Err(Error::Invalid);
+        }
+        if t != self.t {
+            return Err(Error::OutsideTime);
+        }
+        let v = self.tiles.iter().map(|g| g.interpolate(xz)).sum::<DVec3>();
+        Ok(Surface {
+            position: DVec3::new(xz.x, v.y + self.env.level, xz.y),
+            normal: DVec3::new(v.x, 1., v.z).normalize(),
+            velocity: None,
+            acceleration: None,
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fft_matches_direct_sum_and_energy() {
+        let b = Band::default();
+        let sea = Spectral::new(Environment::default(), &[b]).unwrap();
+        assert!(sea.bins().all(|m| m.wavevector.dot(b.toward) > 0.));
+        for t in [0., 17., 1234.] {
+            let f = sea.frame(t).unwrap();
+            let var = f.tiles[0].h.iter().map(|h| h * h).sum::<f64>() / (b.n * b.n) as f64;
+            assert!((4. * var.sqrt() - b.hs).abs() < 1e-12);
+            let p = DVec2::new(-4., 12.);
+            let direct: f64 = sea
+                .bins()
+                .map(|m| {
+                    (2. * m.variance).sqrt() * (m.wavevector.dot(p) - m.omega * t + m.phase).cos()
+                })
+                .sum();
+            assert!((direct - f.surface(p, t).unwrap().position.y).abs() < 1e-11);
+            assert_eq!(f.surface(p, t + 1.), Err(Error::OutsideTime));
+            assert_eq!(f.tiles[0].h, sea.frame(t).unwrap().tiles[0].h);
+        }
+    }
+}
