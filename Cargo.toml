@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/*","apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+okeanous = {path="crates/okeanous"}
+okeanous-bevy = {path="crates/okeanous-bevy"}
+bevy = {version="=0.20.1", default-features=false, features=["bevy_pbr","png","bevy_gltf"]}
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"

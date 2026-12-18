@@ -1,0 +1,9 @@
+[package]
+name = "okeanous-bevy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+okeanous.workspace = true
+bevy.workspace = true

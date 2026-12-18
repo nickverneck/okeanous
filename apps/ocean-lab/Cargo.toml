@@ -1,0 +1,18 @@
+[package]
+name = "ocean-lab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+okeanous.workspace = true
+okeanous-bevy.workspace = true
+bevy.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy = { workspace=true, features=["bevy_winit","x11","multi_threaded"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy_wxr = { git = "https://github.com/nickverneck/bevy_oxr.git", rev = "890e5faafc80789cfa264511290ce2c6eb981717" }
+js-sys = "0.3"
+wasm-bindgen = "=0.2.130"
