@@ -45,6 +45,7 @@ smoke|xr|benchmark)
 bench-native) OCEAN_BENCH=1 cargo run --locked --release -p ocean-lab;;
 parity) OCEAN_FIXTURE="$PWD/target/parity.bin" cargo test --locked --workspace --lib packed_parameters; node web/parity.mjs;;
 cpu|csv) cargo run --locked --quiet --release -p okeanous --features spectrum --example reference -- "$1";;
+foam) cargo run --locked --quiet -p okeanous --features openfoam --example wave_tank;;
 validate) cargo test --workspace --locked --all-features;;
-*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | validate';;
+*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | foam | validate';;
 esac

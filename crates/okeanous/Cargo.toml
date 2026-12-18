@@ -9,8 +9,13 @@ glam = "0.33.12"
 rustfft = { version = "6.4.1", optional = true }
 
 [features]
+openfoam = []
 spectrum = ["dep:rustfft"]
 
 [[example]]
 name="reference"
 required-features=["spectrum"]
+
+[[example]]
+name="wave_tank"
+required-features=["openfoam"]
