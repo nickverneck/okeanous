@@ -1,0 +1,14 @@
+{
+  "xrIntervalsMs": {
+    "count": 330,
+    "median": 16.6,
+    "p95": 18,
+    "p99": 20.7
+  },
+  "cpuMs": 4.283428572246007,
+  "gpuMs": 5.054464,
+  "frames": 350,
+  "nominalHz": 90,
+  "fps": 56.132788625685706,
+  "estimatedMissed": 197
+}

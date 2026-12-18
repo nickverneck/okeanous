@@ -1,0 +1,25 @@
+{
+  "browser": "158.0.8127.107",
+  "metrics": {
+    "frames": 240,
+    "elapsedMs": 4001.5
+  },
+  "eyes": {
+    "w": 3456,
+    "h": 1728,
+    "draws": 9,
+    "left": 65935,
+    "right": 65859,
+    "different": 1287339,
+    "leftRGB": [
+      24,
+      107,
+      117
+    ],
+    "rightRGB": [
+      22,
+      106,
+      116
+    ]
+  }
+}

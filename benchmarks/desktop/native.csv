@@ -1,0 +1,6 @@
+configuration,frames,median_ms,p95_ms,p99_ms
+no_water_or_sky,300,3.168,3.953,4.850
+floating_objects,300,3.468,3.988,4.217
+analytical_ocean,300,3.481,4.061,4.398
+spectral_ocean,300,3.573,7.719,8.165
+ocean_sampling,300,3.504,4.069,4.320

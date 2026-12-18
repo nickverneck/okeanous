@@ -1,0 +1,26 @@
+{
+  "options": {},
+  "embedded": false,
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "backend": "WebGL2",
+  "webgpu": true,
+  "frames": 0,
+  "views": 0,
+  "running": false,
+  "errors": [],
+  "interruptions": 0,
+  "gpuMs": null,
+  "spaces": [],
+  "modes": {
+    "immersive-vr": false,
+    "inline": true,
+    "immersive-ar": false
+  },
+  "requested": "Auto",
+  "desktopIntervalsMs": {
+    "count": 240,
+    "median": 16.6,
+    "p95": 17.4,
+    "p99": 17.7
+  }
+}

@@ -1,0 +1,5 @@
+analytical 8-mode inverse us/op (median p95 p99) 1.2152 1.4944 1.5936
+FFT snapshot bilinear us/op (median p95 p99) 0.0662 0.0674 0.0677
+FFT frame 64 us/op (median p95 p99) 78.3000 109.4900 115.9200
+FFT frame 128 us/op (median p95 p99) 300.4210 360.0310 401.4020
+FFT frame 256 us/op (median p95 p99) 1733.7760 1746.4370 1797.5170
