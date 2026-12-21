@@ -303,3 +303,68 @@ fn packed_parameters() {
         .unwrap();
     }
 }
+
+#[test]
+fn displaced_triangle_registration() {
+    use okeanous::{Environment, Wave};
+    let modes: Vec<_> = [
+        (24., 0.43, 1.1, 0.),
+        (13., 0.21, 2., 2.3),
+        (8., 0.14, 0.65, 4.),
+        (5.5, 0.087, 1.45, 1.),
+        (3.2, 0.05, 2.3, 4.8),
+        (2., 0.03, 0.26, 3.4),
+        (1.3, 0.017, 1.9, 0.8),
+        (0.84, 0.009, 1.2, 3.1),
+    ]
+    .map(|(wavelength, a, dir, phase)| Wave {
+        direction: DVec2::from_angle(dir),
+        wavelength,
+        amplitude: a * 0.8,
+        phase,
+        chop: 0.65,
+    })
+    .into();
+    let field = Analytical::new(Environment::default(), &modes).unwrap();
+    let mut previous = f64::INFINITY;
+    for n in [80, 144, 256] {
+        let mesh = grid(n);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!()
+        };
+        let Some(Indices::U32(indices)) = mesh.indices() else {
+            panic!()
+        };
+        let mut errors = Vec::new();
+        for origin in [DVec2::ZERO, 2. * DVec2::X] {
+            for tri in indices.chunks_exact(3) {
+                let q = |i: usize| {
+                    let v = p[tri[i] as usize];
+                    DVec2::new(v[0] as f64, v[2] as f64) + origin
+                };
+                if q(0).length() > 8. {
+                    continue;
+                }
+                for t in [0., 1.7, 8.4] {
+                    let center = (field.forward(q(0), t).position
+                        + field.forward(q(1), t).position
+                        + field.forward(q(2), t).position)
+                        / 3.;
+                    let sample = field.surface(DVec2::new(center.x, center.z), t).unwrap();
+                    errors.push((sample.position.y - center.y).abs());
+                }
+            }
+        }
+        errors.sort_unstable_by(f64::total_cmp);
+        let p95 = errors[errors.len() * 95 / 100];
+        eprintln!(
+            "{n} cells: {} samples, p95 {p95:.6} m, max {:.6} m",
+            errors.len(),
+            errors.last().unwrap()
+        );
+        assert!(p95 < previous && p95 < 0.04);
+        previous = p95;
+    }
+}
