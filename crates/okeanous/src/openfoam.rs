@@ -137,3 +137,6 @@ mod tests {
         assert!(scalar_probe("1 nan", 1).is_err());
     }
 }
+
+mod standing;
+pub use standing::*;

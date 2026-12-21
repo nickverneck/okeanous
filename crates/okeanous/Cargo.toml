@@ -19,3 +19,7 @@ required-features=["spectrum"]
 [[example]]
 name="wave_tank"
 required-features=["openfoam"]
+
+[[example]]
+name="cfd"
+required-features=["openfoam"]

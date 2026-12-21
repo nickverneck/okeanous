@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Extract the pinned OpenCFD runtime under the ignored target directory.
+# No installation or modification of the user's shell profile.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p target/foam
+cd target/foam
+get_package(){
+  local filename=${1##*/}
+  curl -fLsS --retry 2 "https://dl.openfoam.com/repos/deb/dists/bookworm/main/pool/2512_0/$1" -o "$filename"
+  echo "$2  $filename" | sha256sum --check -
+  ar p "$filename" "$(ar t "$filename" | grep '^data.tar')" | bsdtar -xf -
+}
+get_package binary-amd64/openfoam2512_2512.0-2_amd64.deb 91b6781c5f1ddc1d9893fd33f750ef102203eb9a0c03cd6017bb9fdfeb7aedd7
+get_package binary-all/openfoam2512-common_2512.0-2_all.deb 86660b3cc1359a8ad12a947561cb6e31088071e3ce6a44c598ec0bb376dd07ed

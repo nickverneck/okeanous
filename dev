@@ -45,6 +45,11 @@ smoke|xr|benchmark)
 bench-native) OCEAN_BENCH=1 cargo run --locked --release -p ocean-lab;;
 parity) OCEAN_FIXTURE="$PWD/target/parity.bin" cargo test --locked --workspace --lib packed_parameters; node web/parity.mjs;;
 cpu|csv) cargo run --locked --quiet --release -p okeanous --features spectrum --example reference -- "$1";;
+cfd)
+ if [[ -f target/foam/usr/lib/openfoam/openfoam2512/etc/bashrc ]]; then
+    set +eu; source target/foam/usr/lib/openfoam/openfoam2512/etc/bashrc; set -eu
+ fi
+ cargo run --locked --quiet -p okeanous --features openfoam --example cfd -- "${2:?provide a fresh case directory}" "${3:-regular}";;
 foam) cargo run --locked --quiet -p okeanous --features openfoam --example wave_tank;;
 validate) cargo test --workspace --locked --all-features;;
 *) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | foam | validate';;
