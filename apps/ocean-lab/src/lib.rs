@@ -175,6 +175,15 @@ fn setup(
     }
     let marker = meshes.add(Cuboid::new(0.58, 0.68, 0.58));
     let paint = mats.add(Color::srgb(1., 0.34, 0.043));
+    for i in 0..number("load", 0., 0., 1024.) as usize {
+        let angle = i as f64 * 2.39996323;
+        let p = DVec2::from_angle(angle) * (8. + (i as f64).sqrt() * 1.5);
+        c.spawn((
+            Marker(p),
+            Mesh3d(marker.clone()),
+            MeshMaterial3d(paint.clone()),
+        ));
+    }
     for (x, z) in [(-2., -5.), (1., -7.), (5., -12.), (-8., -15.), (3., 4.)] {
         c.spawn((
             Marker(DVec2::new(x, z)),
@@ -192,6 +201,19 @@ fn follow(
         Some(s) => (s.field.as_ref(), s.seconds),
         None => (&o.field, o.seconds),
     };
+    #[cfg(target_arch = "wasm32")]
+    if let Ok(report) = js_sys::Reflect::get(&js_sys::global(), &"report".into()) {
+        let _ = js_sys::Reflect::set(
+            &report,
+            &"solver".into(),
+            &if snapshot.is_some() {
+                "fft"
+            } else {
+                "gerstner"
+            }
+            .into(),
+        );
+    }
     for (m, mut pose) in &mut markers {
         if let Ok(s) = field.surface(m.0, t) {
             pose.translation = s.position.as_vec3();
@@ -207,6 +229,24 @@ fn controls(
     #[cfg(target_arch = "wasm32")] mut select: MessageReader<bevy_wxr::SelectChanged>,
 ) {
     use KeyCode::*;
+    #[cfg(target_arch = "wasm32")]
+    if let Some(action) = option("action") {
+        match action.as_str() {
+            "step" => {
+                lab.paused = true;
+                o.seconds += 1. / 72.;
+            }
+            "pause" => lab.paused = true,
+            "play" => lab.paused = false,
+            "reset" => {
+                lab.paused = true;
+                o.seconds = 0.;
+            }
+            _ => {}
+        }
+        let opts = js_sys::Reflect::get(&js_sys::global(), &"xrOptions".into()).unwrap();
+        let _ = js_sys::Reflect::set(&opts, &"action".into(), &wasm_bindgen::JsValue::NULL);
+    }
     let cycle = keys.just_pressed(KeyP);
     #[cfg(target_arch = "wasm32")]
     let cycle = cycle || select.read().filter(|e| e.1).count() > 0;
@@ -234,6 +274,13 @@ fn controls(
         o.seconds += time.delta_secs_f64() * lab.speed;
     } else if keys.just_pressed(KeyN) {
         o.seconds += 1. / 72.;
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(report) = js_sys::Reflect::get(&js_sys::global(), &"report".into()) {
+            let _ = js_sys::Reflect::set(&report, &"simulationSeconds".into(), &o.seconds.into());
+            let _ = js_sys::Reflect::set(&report, &"preset".into(), &(lab.preset as f64).into());
+        }
     }
     if keys.just_pressed(KeyR) {
         o.seconds = 0.;
@@ -272,7 +319,7 @@ fn measure(
 }
 
 #[cfg(feature = "spectral")]
-use okeanous::spectrum::{Band, Spectral};
+use okeanous::spectrum::{Band, Shape, Spectral};
 #[cfg(feature = "spectral")]
 #[derive(Resource)]
 struct Experiment {
@@ -280,6 +327,10 @@ struct Experiment {
     bands: [Band; 2],
     count: usize,
     solver: Option<Spectral>,
+    shape: Shape,
+    chop: f64,
+    hz: f64,
+    preset: usize,
 }
 #[cfg(feature = "spectral")]
 impl Experiment {
@@ -317,11 +368,22 @@ impl Experiment {
             bands: [sea, swell],
             count: number("cascades", 2., 1., 2.) as usize,
             solver: None,
+            preset: number("preset", 1., 0., 2.) as usize,
+            hz: number("hz", 30., 1., 120.),
+            chop: number("chop", 0., 0., 1.),
+            shape: match option("shape").as_deref() {
+                Some("tma") => Shape::Tma,
+                Some("phillips") => Shape::Phillips {
+                    wind_m_s: number("wind", 8., 5., 10.),
+                },
+                _ => Shape::Jonswap,
+            },
         }
     }
 }
 #[cfg(feature = "spectral")]
 fn advance(
+    lab: Res<Lab>,
     o: Res<Ocean>,
     mut experiment: ResMut<Experiment>,
     mut c: Commands,
@@ -345,6 +407,11 @@ fn advance(
             );
         }
         return;
+    }
+    if lab.preset != e.preset {
+        e.preset = lab.preset;
+        e.bands[0].hs = [0.4, 1., 1.7][e.preset];
+        e.solver = None;
     }
     let old = e.bands[0];
     let b = &mut e.bands[0];
@@ -370,17 +437,29 @@ fn advance(
     let rebuild = e.solver.is_none();
     if rebuild {
         e.solver = Some(
-            Spectral::new(o.field.environment(), &e.bands[..e.count])
+            Spectral::with_shape(o.field.environment(), &e.bands[..e.count], e.shape)
                 .expect("peak must lie within resolved frequencies"),
         );
     }
-    let t = (o.seconds * 30.).floor() / 30.;
+    let t = (o.seconds * e.hz).floor() / e.hz;
     if rebuild || snapshot.as_ref().is_none_or(|s| s.seconds != t) {
-        let frame = e.solver.as_ref().unwrap().frame(t).unwrap();
-        let next = Snapshot {
-            field: Box::new(frame),
-            seconds: t,
+        let solver = e.solver.as_ref().unwrap();
+        let field: Box<dyn OceanField> = if e.chop > 0. {
+            match solver.choppy_frame(t, e.chop) {
+                Ok(frame) => Box::new(frame),
+                Err(okeanous::Error::Folding) => {
+                    warn!(
+                        "Spectral chop exceeds the inversion bound. Reverting to vertical displacement."
+                    );
+                    e.chop = 0.;
+                    Box::new(solver.frame(t).unwrap())
+                }
+                Err(err) => panic!("spectral frame failed: {err:?}"),
+            }
+        } else {
+            Box::new(solver.frame(t).unwrap())
         };
+        let next = Snapshot { field, seconds: t };
         if let Some(mut snapshot) = snapshot {
             *snapshot = next;
         } else {

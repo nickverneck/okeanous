@@ -4,12 +4,12 @@ cd "$(dirname "$0")"
 case ${1:-help} in
 native) cargo run --locked --release -p ocean-lab;;
 web|package)
-  cargo build --locked --no-default-features --target wasm32-unknown-unknown --release -p ocean-lab
+  cargo build --locked --no-default-features --features spectral --target wasm32-unknown-unknown --release -p ocean-lab
   python3 stage_web.py
   wasm-bindgen --target web --out-dir web/pkg "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/ocean-lab.wasm"
   if [[ $1 == package ]]; then
     mkdir -p dist/pkg
-    cp LICENSE-* web/index.html dist/
+    cp LICENSE-* NOTICE.md web/index.html dist/
     sed '/import(".\/emulate.js")/d;s/embedded:params.has("iwer")/embedded:false/' web/boot.js >dist/boot.js
     cp -r web/pkg/{xr,ocean-lab.js,ocean-lab_bg.wasm} dist/pkg/
     python3 -m zipfile -c headset.zip dist serve.py docs/xr-integration.md

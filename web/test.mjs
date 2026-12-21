@@ -238,6 +238,7 @@ async function run() {
   };
   await enter();
   await page.waitForFunction(()=>report.frames>=30);
+  assert.equal(await page.evaluate(()=>report.solver), url.searchParams.get("solver")==="fft"?"fft":"gerstner");
   if (benchmark) await page.waitForFunction(() => report.frames >= 60);
   const before = await page.evaluate(() => ({
     frame: report.frames,
