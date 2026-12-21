@@ -50,11 +50,10 @@ fn main() {
         let t = 109. * 0.125;
         let frame = model.frame(t).unwrap();
         let mut max: f64 = 0.;
-        for (i, chunk) in data.chunks_exact(4).enumerate() {
+        for (i, chunk) in data.as_chunks::<4>().0.iter().enumerate() {
             let p = DVec2::new((i % n) as f64, (i / n) as f64) * band.length / n as f64;
-            let error = (f32::from_le_bytes(chunk.try_into().unwrap()) as f64
-                - frame.surface(p, t).unwrap().position.y)
-                .abs();
+            let error =
+                (f32::from_le_bytes(*chunk) as f64 - frame.surface(p, t).unwrap().position.y).abs();
             assert!(error.is_finite());
             max = max.max(error);
         }

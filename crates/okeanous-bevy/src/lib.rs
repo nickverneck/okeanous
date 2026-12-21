@@ -339,7 +339,7 @@ fn displaced_triangle_registration() {
         };
         let mut errors = Vec::new();
         for origin in [DVec2::ZERO, 2. * DVec2::X] {
-            for tri in indices.chunks_exact(3) {
+            for tri in indices.as_chunks::<3>().0 {
                 let q = |i: usize| {
                     let v = p[tri[i] as usize];
                     DVec2::new(v[0] as f64, v[2] as f64) + origin
