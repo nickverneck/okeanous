@@ -351,3 +351,6 @@ fn face(a: Column, b: Column, n: DVec2, g: f64) -> Flux {
         right: q + 0.5 * g * (b.depth * b.depth - hb * hb) * n,
     }
 }
+
+mod transect;
+pub use transect::{RayPoint, Transect};

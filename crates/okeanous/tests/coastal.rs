@@ -103,3 +103,45 @@ fn standing_wave_converges() {
         assert!(pair[1] < 0.63 * pair[0]);
     }
 }
+
+#[test]
+fn shoaling_snell_and_depth_limited_breaking() {
+    let env = Environment::default();
+    let profile: Vec<_> = (0..=400)
+        .map(|i| (i as f64, 20.2 - 0.05 * i as f64))
+        .collect();
+    let ray = Transect::new(env, &profile, 1., 10., 0.45, 0.78).unwrap();
+    let pts = ray.stations();
+    let mut losses = 0.;
+    for r in pts {
+        assert_eq!(r.k.y, pts[0].k.y);
+        let (omega, cg) = Environment {
+            depth: r.depth,
+            ..env
+        }
+        .dispersion(r.k.length());
+        assert!((omega - PI / 5.).abs() < 1e-13);
+        assert!(
+            (r.power
+                - env.density * env.gravity * r.height * r.height / 8. * cg * r.k.normalize().x)
+                .abs()
+                < 1e-10
+        );
+        losses += r.dissipated;
+        assert!(r.height <= 0.78 * r.depth + 1e-12);
+        assert!((pts[0].power - r.power - losses).abs() < 1e-9);
+    }
+    assert!(pts[320].height > pts[0].height && pts[320].k.to_angle() < 0.45);
+    assert!(losses > 0.);
+    assert!(!ray.sample(DVec3::new(400., -1., 0.), 1.).unwrap().wet);
+    let p = DVec2::new(300.5, 1.);
+    let y = |q| ray.surface(q, 2.).unwrap().position.y;
+    let n = ray.surface(p, 2.).unwrap().normal;
+    assert!(((y(p + DVec2::X * 1e-4) - y(p - DVec2::X * 1e-4)) / 2e-4 + n.x / n.y).abs() < 1e-8);
+    eprintln!(
+        "nearshore H at 4.2m {:.4}, first limited depth {:.3}, dissipated {:.2} W/m",
+        pts[320].height,
+        pts.iter().find(|r| r.dissipated > 0.).unwrap().depth,
+        losses
+    );
+}
