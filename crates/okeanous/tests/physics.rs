@@ -136,3 +136,68 @@ fn steep_single_mode_is_invertible() {
         assert!(p.distance(recovered.position) < 3e-9);
     }
 }
+
+#[test]
+fn airy_column_and_pressure_load() {
+    use okeanous::interaction::*;
+    let env = Environment {
+        depth: 5.,
+        current: DVec2::new(0.2, 0.),
+        ..Default::default()
+    };
+    let w = Wave {
+        chop: 0.,
+        amplitude: 0.1,
+        direction: DVec2::X,
+        phase: std::f64::consts::FRAC_PI_2,
+        ..mode()
+    };
+    let sea = Airy::new(env, &[w]).unwrap();
+    let surface = sea.sample(DVec3::Y * 0.1, 0.).unwrap();
+    assert!(surface.gauge_pa.unwrap().abs() < 1e-10);
+    let m = sea.geometry().modes()[0];
+    assert!(
+        (surface.fluid_velocity.unwrap().x - 0.2 - 0.1 * m.omega / (5. * m.k).tanh()).abs() < 1e-12
+    );
+    let bottom = sea.sample(-5. * DVec3::Y, 0.).unwrap();
+    assert!(
+        (bottom.gauge_pa.unwrap() / (env.gravity * env.density) - 5. - 0.1 / (5. * m.k).cosh())
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        sea.sample(-5. * DVec3::Y, 1.)
+            .unwrap()
+            .fluid_velocity
+            .unwrap()
+            .y
+            .abs()
+            < 1e-13
+    );
+    let flat = Airy::new(env, &[]).unwrap();
+    let patch = Patch {
+        center: DVec3::new(2., -1., 0.),
+        outward_area: -DVec3::Y,
+    };
+    let load = integrate(&flat, &[patch], DVec3::ZERO, 0.)
+        .unwrap()
+        .unwrap();
+    assert_eq!(load.moment.z, 2. * env.gravity * env.density);
+    assert_eq!(
+        submerged_volume(&flat, &[(DVec3::NEG_Y, 1.), (DVec3::Y, 2.)], 0.).unwrap(),
+        1.
+    );
+    let tide = tide(
+        env,
+        &[Constituent {
+            amplitude_m: 1.,
+            period_s: 12. * 3600.,
+            phase: 0.,
+            current_amplitude: DVec2::Y,
+        }],
+        21600.,
+    )
+    .unwrap();
+    assert_eq!(tide.depth, 4.);
+    assert_eq!(tide.level - tide.depth, -5.);
+}

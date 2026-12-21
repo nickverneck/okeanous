@@ -257,3 +257,4 @@ pub mod openfoam;
 
 #[cfg(feature = "coastal")]
 pub mod coastal;
+pub mod interaction;
