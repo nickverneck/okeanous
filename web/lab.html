@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Okeanous • Ocean Lab</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:22px 3%;max-width:1550px;background:#091922;color:#edf7f9;font:15px system-ui}
+header,nav,footer,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+h1{margin:0;font-size:23px;letter-spacing:-1px}h1 span{font-weight:400;color:#97bac6;margin-left:10px}
+h2{font-size:14px;font-weight:550;margin:0 0 12px}a,output,b{color:#66e4c7}a{text-decoration:none}
+small,summary,output,label,#status,time{font:12px ui-monospace,monospace;color:#aac3cc}time{color:#67e6ca;font-size:15px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 306px;gap:18px;margin:20px 0}
+section,aside{background:#102633;border:1px solid #1e3946;border-radius:10px;padding:16px;min-width:0}
+nav{margin:12px 0;justify-content:flex-start;gap:8px}
+button,input,select{color:inherit;font:inherit;background:#173544;border:1px solid #345263;border-radius:6px;padding:8px;min-width:0}
+button,select,summary{cursor:pointer}button:hover{background:#285063}button:disabled{opacity:.4}
+button.primary{background:#67e6ca;color:#00212b;font-weight:600}canvas{display:block;width:100%;border-radius:9px}
+.plots,.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fields label{display:grid;gap:5px}summary{margin-top:14px}
+#dual{grid-column:1/-1}.fields{margin-bottom:18px}#export{display:flex;gap:6px}#export button{flex:1}
+#legend{font-size:12px;color:#ffc47b}#energy{color:#67e6ca}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:880px){main{grid-template-columns:1fr}.plots{grid-template-columns:1fr}}
+</style>
+<body id="lab">
+<header><h1>Okeanous <span>Ocean Lab</span></h1><small id="status">Loading…</small><a href="./">Ocean XR ↗</a></header>
+<main>
+<div>
+<canvas data-raw-handle="1" width="960" height="540"></canvas>
+<nav><time>0.000 s</time>
+<button data-action="pause">Pause</button><button data-action="play">Play</button><button data-action="step">Step</button><button data-action="reset">Reset</button>
+<output></output>
+</nav>
+<div class="plots">
+<section id="dual"><div class="row"><h2>Surface elevation · m</h2><span id="legend"><b>━ Gerstner</b> &nbsp; ━ FFT</span></div><canvas width="960" height="168"></canvas></section>
+<section><h2>FFT variance density · m²/Hz</h2><canvas width="480" height="166"></canvas><small id="energy"></small></section>
+<section><h2>Airy gauge pressure · kPa</h2><canvas width="480" height="166"></canvas><small>2 m below mean sea level</small></section>
+</div>
+</div>
+<aside>
+<h2>Simulation</h2>
+<form id="config">
+<div class="fields">
+<label>Renderer<select name="solver"><option value="gerstner">Gerstner</option><option value="fft">FFT</option></select></label>
+<label>Grid cells<select id="cells" name="cells"><option>80</option><option>144</option><option>208</option><option>256</option></select></label>
+<label>Sea preset<select id="preset" name="preset"><option value="0">Calm</option><option value="1">Rolling</option><option value="2">Rough</option></select></label>
+<label>Display<select name="view"><option value="0">Water</option><option value="1">Normals</option><option value="2">Elevation</option></select></label>
+</div>
+<h2>Environment</h2><div class="fields" id="env"></div>
+<h2>Spectral model</h2>
+<div class="fields" id="spectral">
+<label>Shape<select name="shape"><option value="jonswap">JONSWAP</option><option value="tma">TMA</option><option value="phillips">Phillips</option></select></label>
+<label>Forcing<select name="forcing"><option value="explicit">Hs + Tp</option><option value="wind">Wind sea</option></select></label>
+</div>
+<button class="primary">Apply and restart</button>
+</form>
+<hr style="margin:18px 0;border:0;border-top:1px solid #345263">
+<h2>Transect · Z = −5 m</h2>
+<div id="export"><button id="csv" disabled>CSV</button><button id="configFile">Replay JSON</button></div>
+<p><small>Curves share a clock. The Airy reference uses the Gerstner amplitudes with zero chop.</small></p>
+<button id="save">Save report</button>
+<button id="enter" hidden disabled>Enter VR</button><button id="exit" hidden disabled>Exit VR</button>
+<details><summary>Diagnostics</summary><pre></pre></details>
+</aside></main>
+<script type="module" src="boot.js"></script>
+<script type="module" src="lab.js"></script>
+</body></html>

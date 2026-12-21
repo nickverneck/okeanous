@@ -119,19 +119,23 @@ fn start_scene(floats: bool, diagnostic: u8, fft: bool, dive: bool) {
         app.insert_resource(Experiment::new(fft))
             .add_systems(Update, advance.after(controls).before(follow));
     }
+    #[cfg(all(feature = "spectral", target_arch = "wasm32"))]
+    if option("lab").is_some() {
+        app.add_systems(Update, trace::publish.after(follow));
+    }
     if option("baseline").as_deref() != Some("1") {
         app.add_plugins(OceanPlugin);
     }
     app.insert_resource(Ocean {
         field: if dive { dive_sea(preset) } else { sea(preset) },
-        seconds: 0.,
+        seconds: number("time", 0., 0., 1e8),
         cells,
         diagnostic: number("view", diagnostic as f64, 0., 2.) as u8,
     })
     .insert_resource(Lab {
         preset,
         speed: number("speed", 1., 0., 8.),
-        paused: false,
+        paused: option("paused").as_deref() == Some("1"),
         floats,
         dive,
     })
@@ -360,7 +364,9 @@ impl Experiment {
             hs: 0.65,
             n,
             seed: seed + 1,
-            toward: DVec2::from_angle(0.45),
+            toward: DVec2::from_angle(
+                number("swell", 0.45_f64.to_degrees(), -360., 360.).to_radians(),
+            ),
             ..default()
         };
         Self {
@@ -441,7 +447,11 @@ fn advance(
                 .expect("peak must lie within resolved frequencies"),
         );
     }
-    let t = (o.seconds * e.hz).floor() / e.hz;
+    let t = if lab.paused {
+        o.seconds
+    } else {
+        (o.seconds * e.hz).floor() / e.hz
+    };
     if rebuild || snapshot.as_ref().is_none_or(|s| s.seconds != t) {
         let solver = e.solver.as_ref().unwrap();
         let field: Box<dyn OceanField> = if e.chop > 0. {
@@ -524,3 +534,6 @@ fn submerge(o: Res<Ocean>, mut cam: Single<&mut Transform, With<Camera3d>>) {
     let target = origin + Vec3::new(0.25, -0.65 * phase.cos(), -1.);
     **cam = Transform::from_translation(origin).looking_at(target, Vec3::Y);
 }
+
+#[cfg(all(feature = "spectral", target_arch = "wasm32"))]
+mod trace;
