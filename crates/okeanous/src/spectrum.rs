@@ -4,6 +4,17 @@ use super::*;
 use rustfft::{Fft, FftPlanner, num_complex::Complex64};
 use std::sync::Arc;
 
+/// Spectral shape. All variants normalize to the band's target variance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    Jonswap,
+    Tma,
+    /// Phillips k-space law with one-sided cosine squared spreading.
+    /// Wind speed sets L=U²/g. Peak period and gamma are ignored.
+    Phillips {
+        wind_m_s: f64,
+    },
+}
 /// A single sea or swell system. Length and significant height in m, period in s.
 #[derive(Clone, Copy, Debug)]
 pub struct Band {
@@ -71,6 +82,9 @@ fn phase(state: &mut u64) -> f64 {
 }
 impl Spectral {
     pub fn new(env: Environment, bands: &[Band]) -> Result<Self, Error> {
+        Self::with_shape(env, bands, Shape::Jonswap)
+    }
+    pub fn with_shape(env: Environment, bands: &[Band], shape: Shape) -> Result<Self, Error> {
         env.validate()?;
         if bands.is_empty() {
             return Err(Error::Invalid);
@@ -101,7 +115,12 @@ impl Spectral {
             let mut bins = vec![];
             let mut sum = 0.;
             let half = n as i32 / 2;
-            if peak < env.dispersion(dk).0 || peak > env.dispersion(dk * (half - 1) as f64).0 {
+            if let Shape::Phillips { wind_m_s } = shape {
+                if !wind_m_s.is_finite() || wind_m_s <= 0. {
+                    return Err(Error::Invalid);
+                }
+            } else if peak < env.dispersion(dk).0 || peak > env.dispersion(dk * (half - 1) as f64).0
+            {
                 return Err(Error::Invalid);
             }
             for y in 1 - half..half {
@@ -126,6 +145,17 @@ impl Spectral {
                         / k
                         * dk
                         * dk;
+                    let variance = match shape {
+                        Shape::Jonswap => variance,
+                        Shape::Tma => {
+                            let kh = k * env.depth;
+                            variance * kh.tanh().powi(2) / (1. + 2. * kh / (2. * kh).sinh())
+                        }
+                        Shape::Phillips { wind_m_s } => {
+                            let l = wind_m_s.powi(2) / env.gravity;
+                            (-1. / (k * l).powi(2)).exp() * spread.sqrt() * dk * dk / k.powi(4)
+                        }
+                    };
                     let index =
                         y.rem_euclid(n as i32) as usize * n + x.rem_euclid(n as i32) as usize;
                     sum += variance;
@@ -183,26 +213,31 @@ impl Spectral {
                 data[b.index] =
                     Complex64::from_polar((2. * b.variance).sqrt(), b.phase - b.omega * t);
             }
-            // Unnormalized inverse: each positive-going coefficient contributes a cosine.
-            let mut scratch = vec![Complex64::default(); p.fft.get_inplace_scratch_len()];
-            for _ in 0..2 {
-                p.fft.process_with_scratch(&mut data, &mut scratch);
-                for i in 0..n {
-                    for j in 0..i {
-                        data.swap(i * n + j, j * n + i);
-                    }
-                }
-            }
-            tiles.push(Tile {
-                band: p.band,
-                h: data.iter().map(|v| v.re).collect(),
-            });
+            tiles.push(p.inverse(data));
         }
         Ok(Frame {
             t,
             env: self.env,
             tiles,
         })
+    }
+}
+impl Plan {
+    fn inverse(&self, mut data: Vec<Complex64>) -> Tile {
+        let n = self.band.n;
+        let mut scratch = vec![Complex64::default(); self.fft.get_inplace_scratch_len()];
+        for _ in 0..2 {
+            self.fft.process_with_scratch(&mut data, &mut scratch);
+            for i in 0..n {
+                for j in 0..i {
+                    data.swap(i * n + j, j * n + i);
+                }
+            }
+        }
+        Tile {
+            band: self.band,
+            h: data.into_iter().map(|v| v.re).collect(),
+        }
     }
 }
 struct Tile {
@@ -337,5 +372,95 @@ mod tests {
             assert_eq!(f.surface(p, t + 1.), Err(Error::OutsideTime));
             assert_eq!(f.tiles[0].h, sea.frame(t).unwrap().tiles[0].h);
         }
+    }
+}
+
+/// Displaced periodic grid. The horizontal map is inverted before returning
+/// a world-space sample. Strength is a dimensionless kinematic control.
+pub struct ChoppyFrame {
+    height: Frame,
+    offsets: Vec<[Tile; 2]>,
+}
+impl Spectral {
+    /// Reject frames whose displacement cannot be certified globally one-to-one.
+    pub fn choppy_frame(&self, t: f64, strength: f64) -> Result<ChoppyFrame, Error> {
+        if !strength.is_finite() || strength < 0. {
+            return Err(Error::Invalid);
+        }
+        let height = self.frame(t)?;
+        let mut offsets = Vec::new();
+        let mut bound = 0.;
+        for plan in &self.plans {
+            let n = plan.band.n;
+            let pair = [0, 1].map(|axis| {
+                let mut data = vec![Complex64::default(); n * n];
+                for b in &plan.bins {
+                    let amp = strength * b.wavevector.normalize()[axis] * (2. * b.variance).sqrt();
+                    data[b.index] = Complex64::from_polar(amp, b.phase - b.omega * t + TAU / 4.);
+                }
+                plan.inverse(data)
+            });
+            // Max norm of each bilinear partial occurs at one of its two edges.
+            let mut maxima = DVec2::ZERO;
+            for i in 0..n * n {
+                let at = |i| DVec2::new(pair[0].h[i], pair[1].h[i]);
+                let x = (i / n) * n + (i + 1) % n;
+                let z = (i + n) % (n * n);
+                maxima = maxima.max(DVec2::new(at(x).distance(at(i)), at(z).distance(at(i))));
+            }
+            bound += maxima.length() * n as f64 / plan.band.length;
+            offsets.push(pair);
+        }
+        if bound >= 0.95 {
+            return Err(Error::Folding);
+        }
+        Ok(ChoppyFrame { height, offsets })
+    }
+}
+impl ChoppyFrame {
+    fn map(&self, q: DVec2) -> (DVec2, glam::DMat2) {
+        let mut offsets = [DVec3::ZERO; 2];
+        for pair in &self.offsets {
+            for (v, tile) in offsets.iter_mut().zip(pair) {
+                *v += tile.interpolate(q);
+            }
+        }
+        let [x, z] = offsets;
+        (
+            q + DVec2::new(x.y, z.y),
+            glam::DMat2::from_cols_array(&[1. - x.x, -z.x, -x.z, 1. - z.z]),
+        )
+    }
+    pub fn forward(&self, q: DVec2) -> Surface {
+        let (p, j) = self.map(q);
+        let h = self.height.values(q);
+        let slope = j.inverse().transpose() * DVec2::new(h.x, h.z);
+        self.height.at(p, DVec3::new(slope.x, h.y, slope.y))
+    }
+}
+impl OceanField for ChoppyFrame {
+    fn environment(&self) -> Environment {
+        self.height.env
+    }
+    fn capabilities(&self) -> Capabilities {
+        self.height.capabilities()
+    }
+    fn surface(&self, p: DVec2, t: f64) -> Result<Surface, Error> {
+        if !p.is_finite() {
+            return Err(Error::Invalid);
+        }
+        if t != self.height.t {
+            return Err(Error::OutsideTime);
+        }
+        let mut q = p;
+        for _ in 0..16 {
+            let (x, j) = self.map(q);
+            let residual = x - p;
+            if residual.length_squared() < 1e-20 {
+                return Ok(self.forward(q));
+            }
+            q -= j.inverse() * residual;
+        }
+        Err(Error::NoConvergence)
     }
 }
