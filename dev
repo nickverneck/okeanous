@@ -9,11 +9,12 @@ web|package)
   wasm-bindgen --target web --out-dir web/pkg "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/ocean-lab.wasm"
   if [[ $1 == package ]]; then
     mkdir -p dist/pkg
-    cp LICENSE-* NOTICE.md web/index.html dist/
+    cp LICENSE-* NOTICE.md web/index.html web/lab.html web/lab.js dist/
     sed '/import(".\/emulate.js")/d;s/embedded:params.has("iwer")/embedded:false/' web/boot.js >dist/boot.js
     cp -r web/pkg/{xr,ocean-lab.js,ocean-lab_bg.wasm} dist/pkg/
     python3 -m zipfile -c headset.zip dist serve.py docs/xr-integration.md
   fi;;
+lab-test) node web/lab-test.mjs;;
 serve) exec python3 serve.py;;
 lan)
   export HOST=${HOST:-$(ip -4 route get 1.1.1.1 | awk '{print $7;exit}')} PORT=${PORT:-8444}
@@ -50,7 +51,10 @@ cfd)
     set +eu; source target/foam/usr/lib/openfoam/openfoam2512/etc/bashrc; set -eu
  fi
  cargo run --locked --quiet -p okeanous --features openfoam --example cfd -- "${2:?provide a fresh case directory}" "${3:-regular}";;
+buoy) cargo run --locked --quiet --release -p okeanous --features spectrum --example buoy_comparison;;
+tank) cargo run --locked --quiet --release -p okeanous --features coastal --example numerical_wave_tank -- "${2:-validation/tank/vof.csv}";;
+gpu) cargo run --locked --release -p okeanous-gpu --example gpu_fft;;
 foam) cargo run --locked --quiet -p okeanous --features openfoam --example wave_tank;;
 validate) cargo test --workspace --locked --all-features;;
-*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | foam | validate';;
+*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | tank [vof.csv] | gpu | foam | cfd CASE [fine] | validate';;
 esac

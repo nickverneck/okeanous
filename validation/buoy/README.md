@@ -1,0 +1,7 @@
+# Station 46042 · 2026-12-21 04:50 UTC
+
+The fixture transcribes the 46 frequency-density pairs in one [NOAA NDBC realtime data_spec record](https://www.ndbc.noaa.gov/data/realtime2/46042.data_spec). This rolling feed changes. The archived CSV uses [nominal band centres and widths](https://www.ndbc.noaa.gov/faq/wavespectra.shtml) in Hz, including the half-millihertz correction for centres printed to three decimals below 0.10 Hz. Realtime observations are provisional.
+
+Run `./dev buoy`. From the [zeroth moment](https://www.ndbc.noaa.gov/faq/wavecalc.shtml), Hm0 = 3.5503 m. Peak bin period is 13.7931 s. Compare a JONSWAP fit with these inputs and γ = 3.3 against the measured variance in each band. Integrated absolute error divided by measured variance was **0.646594**. A further 0.000293 of total variance lies outside the observed frequency range. The model overpredicts the primary peak and misses the secondary lobe. The 1536 m periodic domain and 1024² truncation also affect this error.
+
+The last column re-bins a direct reconstruction using `Spectral::observed`. All band variances agree within 1e−11 m² by construction. Both models assume 1000 m depth, zero current, travel along +Z and a cosine-fourth directional spread. Neither the assumed direction nor random phases were measured. This is one in-sample comparison and an ingestion check. Independent sea-state validation requires more records and independent directional and time series observations.

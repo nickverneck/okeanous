@@ -464,3 +464,89 @@ impl OceanField for ChoppyFrame {
         Err(Error::NoConvergence)
     }
 }
+/// One interval [low, high) of measured, nondirectional variance density.
+#[derive(Clone, Copy, Debug)]
+pub struct Observation {
+    pub low_hz: f64,
+    pub high_hz: f64,
+    pub density_m2_hz: f64,
+}
+impl Spectral {
+    /// Redistribute observed band energy over resolved Fourier modes. Direction
+    /// and cos⁴ spread are assumptions. Reject unresolved positive bands.
+    /// Height and period are derived from the measurements.
+    pub fn observed(
+        env: Environment,
+        n: usize,
+        length: f64,
+        toward: DVec2,
+        seed: u64,
+        obs: &[Observation],
+    ) -> Result<Self, Error> {
+        let mut m0 = 0.;
+        let mut peak = 0.;
+        let mut max_density = 0.;
+        let mut last = 0.;
+        for o in obs {
+            if ![o.low_hz, o.high_hz, o.density_m2_hz]
+                .iter()
+                .all(|x| x.is_finite())
+                || o.low_hz < last
+                || o.high_hz <= o.low_hz
+                || o.density_m2_hz < 0.
+            {
+                return Err(Error::Invalid);
+            }
+            last = o.high_hz;
+            m0 += o.density_m2_hz * (o.high_hz - o.low_hz);
+            if o.density_m2_hz > max_density {
+                max_density = o.density_m2_hz;
+                peak = (o.low_hz + o.high_hz) * 0.5;
+            }
+        }
+        let band = Band {
+            n,
+            length,
+            toward,
+            seed,
+            hs: 4. * m0.sqrt(),
+            period: peak.recip(),
+            gamma: 1.,
+        };
+        let mut model = Self::new(env, &[band])?;
+        let mut weights = vec![0.; obs.len()];
+        let bins = &mut model.plans[0].bins;
+        let index = |k: f64| {
+            let f = env.dispersion(k).0 / TAU;
+            let j = obs.partition_point(|o| o.high_hz <= f);
+            obs.get(j).filter(|o| o.low_hz <= f).map(|_| j)
+        };
+        let direction = toward.normalize();
+        for b in bins.iter_mut() {
+            let k = b.wavevector.length();
+            b.variance = 0.;
+            if let Some(j) = index(k) {
+                let w = (b.wavevector.dot(direction) / k).max(0.).powi(4) * env.dispersion(k).1 / k;
+                weights[j] += w;
+                b.variance = w;
+            }
+        }
+        for (o, w) in obs.iter().zip(&mut weights) {
+            if o.density_m2_hz > 0. {
+                if *w <= 0. {
+                    return Err(Error::Invalid);
+                }
+                *w = o.density_m2_hz * (o.high_hz - o.low_hz) / *w;
+            } else {
+                *w = 0.;
+            }
+        }
+        for b in bins.iter_mut() {
+            if let Some(j) = index(b.wavevector.length()) {
+                b.variance *= weights[j];
+            }
+        }
+        bins.retain(|b| b.variance > 0.);
+        Ok(model)
+    }
+}

@@ -40,3 +40,48 @@ fn shapes_displace_and_invert() {
         }
     }
 }
+
+#[test]
+fn observed_bands_conserve_variance_or_reject_unresolved_input() {
+    let low = Observation {
+        low_hz: 0.15,
+        high_hz: 0.25,
+        density_m2_hz: 1.,
+    };
+    let high = Observation {
+        low_hz: 0.25,
+        high_hz: 0.35,
+        density_m2_hz: 2.,
+    };
+    let build = |obs: &[Observation]| {
+        Spectral::observed(Environment::default(), 64, 128., DVec2::X, 9, obs)
+    };
+    let model = build(&[low, high]).unwrap();
+    for o in [low, high] {
+        let m0 = model
+            .bins()
+            .filter(|b| (o.low_hz..o.high_hz).contains(&(b.omega / std::f64::consts::TAU)))
+            .map(|b| b.variance)
+            .sum::<f64>();
+        assert!((m0 - o.density_m2_hz * (o.high_hz - o.low_hz)).abs() < 1e-12);
+    }
+    assert!(build(&[high, low]).is_err());
+    assert!(
+        build(&[
+            low,
+            Observation {
+                low_hz: 0.9,
+                high_hz: 1.,
+                ..high
+            }
+        ])
+        .is_err()
+    );
+    assert!(
+        build(&[Observation {
+            density_m2_hz: f64::NAN,
+            ..low
+        }])
+        .is_err()
+    );
+}

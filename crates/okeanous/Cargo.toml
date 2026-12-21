@@ -28,3 +28,7 @@ required-features=["openfoam"]
 [[example]]
 name="numerical_wave_tank"
 required-features=["coastal"]
+
+[[example]]
+name="buoy_comparison"
+required-features=["spectrum"]
