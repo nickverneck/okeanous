@@ -1,6 +1,6 @@
 # Validation record
 
-Executed on 2026-12-18. The workspace tests passed with nine checks including a doctest, and ten with all features including the OpenFOAM format test. Reproduce with `cargo test --workspace --locked`, `./dev validate` and `HEADED=1 ./dev parity`. The last command also needs the browser dependencies installed. Strict all-target, all-feature Clippy, formatting and local API documentation generation passed.
+Updated on 2026-12-21. Workspace tests passed with 18 checks including the doctest, and 20 with all features. Reproduce with `cargo test --workspace --locked`, `./dev validate` and `HEADED=1 ./dev parity`. The last command also needs the browser dependencies installed. Strict all-target, all-feature Clippy, formatting and local API documentation generation passed.
 
 | Evidence | Tested range and pass criterion |
 |---|---|
@@ -22,4 +22,12 @@ Tolerances reflect f64 rounding, cancellation in differencing, horizontal invers
 - Generated 32,768 CSV rows from eight frames of the seeded default band. Columns describe elapsed seconds, X/Z, absolute elevation and normal components. Regenerate using `./dev csv`. Record commit and configuration alongside exported data.
 - Served the headset package over LAN TLS, checked the local certificate chain and compared the served WASM bytes with dist. No evidence from a physical device is implied.
 
-There are no tank measurements, real buoy records, field trials, calibrated pressure measurements or engineering certification. No complete OpenFOAM case, coastal convergence test, physical Quest 3 or Steam Frame run was performed. Earlier headset observations of the independent SDK cannot validate this workload.
+## Extended checks · 2026-12-21
+
+- **Mesh registration.** Project displaced triangle centroids back into the analytical field. Use eight rolling modes at 0, 1.7 and 8.4 s, origins (0,0) and (2,0), with the first label within 8 m of the world origin. At 80, 144 and 256 cells p95 absolute vertical errors were 20.082, 7.171 and 2.424 mm respectively. Maxima were 41.574, 19.720 and 6.004 mm. This measures tessellation independently of f32 shader error. The test enforces refinement and a 40 mm p95 ceiling for this fixture.
+- **Spectrum.** JONSWAP, TMA and Phillips preserve assigned variance and align the directional moment with the specified direction (dot product above 0.99). Check inverse displacement and normals by finite differences. The [measured spectrum](../validation/buoy/README.md) revealed a substantial single-peak shape mismatch. The observed-band API reproduces each bin’s energy by construction.
+- **Subsurface.** Airy pressure and velocity checks include surface and bed boundaries. Pressure quadrature, tide and displaced volume tests exercise the interaction API.
+- **Finite volume.** Over one long-wave period, normalized mean absolute errors for a 10 μm standing wave in 1 m depth fell from 0.08765 to 0.04543 to 0.02313 at 40, 80 and 160 cells. A wet/dry bore conserved volume to 10⁻¹⁰ m³. A resting lake over variable bathymetry remained below 10⁻¹¹ m/s. A periodic drag and displacement test balanced reaction and water momentum to 10⁻⁹ N·s. These are small-domain checks.
+- **Refraction.** The plane beach test uses H = 1 m, T = 10 s, incidence 0.45 rad, bed slope 1/20 and breaker index 0.78. Predicted H = 1.2061 m at depth 4.2 m. Limiting began at 1.8 m. Tests check dispersion, alongshore wavenumber, power accounting and surface gradient. Breaking onset is a model prediction.
+- **External benchmark.** [OpenFOAM results](openfoam.md) and [four-model series](../validation/tank/comparison.csv) cover one reflecting standing mode. The tank data are numerical. Independent laboratory gauges, repeated experimental trials and calibrated engineering uncertainty are outstanding.
+- **Applications.** Executed the coastal and underwater demos. Chromium passed Lab CSV, exact paused replay, TMA, reference charts and clock control tests. The packaged release also passed desktop smoke and Lab tests. IWER passed the analytical path, two FFT tiles and a separate one-tile choppy configuration. The developer reported successful Steam Frame use of the earlier analytical version. Physical refresh measurements, Quest 3 and headset tests of the expanded version remain outstanding.

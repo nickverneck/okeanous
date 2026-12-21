@@ -1,16 +1,37 @@
-# External CFD strategy
+# External CFD integration
 
-## Current native integration
+The tested target is OpenCFD interFoam v2512, using the pinned 2512.0-2 Linux amd64 Debian packages. I selected this release for reproducibility on this host. It has no established accuracy advantage over the [Foundation](https://openfoam.org/) distribution. See the [OpenCFD release history](https://www.openfoam.com/download/release-history).
 
-Run `./dev foam > blockMeshDict` from an initialized OpenFOAM shell. Discovery looks for WM_PROJECT_VERSION, blockMesh, interFoam and foamRun on PATH. This machine exposed none on 2026-12-18. No OpenFOAM solver, mesher, accelerator or convergence study was run.
+```sh
+# Optional local extraction on compatible Linux hosts with curl, ar and bsdtar
+scripts/foam-runtime
+./dev foam > target/blockMeshDict
+./dev cfd target/run-coarse
+./dev cfd target/run-fine fine
+python3 validation/tank/check.py target/run-coarse target/run-fine
+./dev tank target/run-fine/comparison.csv
+```
 
-`okeanous/openfoam` provides discovery, a rectangular tank dictionary, a single-program launcher and scalar ASCII probe parsing. The [reference dictionary](../validation/blockMeshDict) describes a 40 m section with 4 m of water and 2 m of air, 400 × 1 × 60 cells and empty transverse sides. It is a mesh input only. Map (X,Y,Z) to (X,−Z,Y) in the tank. The [blockMesh reference](https://doc.openfoam.com/2606/tools/pre-processing/mesh/generation/blockMesh/) defines the patch and block format. Mesh quality, boundary orientation and solver behavior still require real execution.
+The extraction verifies SHA-256 digests, writes under target/foam and changes no system configuration. The runner sources that local runtime when present. Otherwise initialize an appropriate shell externally. Discovery uses WM_PROJECT_VERSION and PATH. The separate [mesh dictionary](../validation/blockMeshDict) is a 40 m open-ended mesh example. Use fresh directories for the standing-wave cases.
 
-Use `launch` on a trusted, complete user-supplied case. The child runs in the case directory with stdout and stderr captured to a new file. Poll with try_wait, or kill and then wait. This controls one foreground process, with no MPI job supervision. Do not run untrusted case dictionaries. Parse only scalar columns, column 0 being time. Preserve dimensions, reference density, gravity and datum alongside any pressure series. A reduced p_rgh field requires a case-specific pressure reconstruction.
+## Executed case
 
-## Recommended validation path
+`StandingWave::generate` initializes a reflecting tank of length 8 m with 1 m water, 0.5 m air and one empty transverse cell. The laminar water and air phases have densities 1025 and 1.2 kg/m³. Start from rest with η = 0.05 cos(πx/8) m. Generate each vertical volume fraction directly, then run blockMesh, checkMesh and interFoam. Use slip walls, an atmospheric top, maximum fluid/interface Courant numbers 0.4/0.3 and a time cap proportional to mesh spacing. The reference period from finite-depth dispersion is 5.236761 s.
 
-Start with the [OpenCFD lineage v2606](https://www.openfoam.com/news/main-news/openfoam-v2606), pinned to an archived package for a reproducible pilot. The [release history](https://www.openfoam.com/download/release-history) also lists v2612. The published [wave model guide](https://doc.openfoam.com/2312/tools/processing/models/wave/) describes waveAlpha, waveVelocity, regular and solitary theories and shallow-water absorption in an earlier release. Verify names against the actual v2606 installation and matching tutorial before generating a complete interFoam case. This choice reflects documented wave tools and a stable pilot target. No distribution has won a local accuracy or performance comparison.
+Integrate alpha.water by column and project onto the first cosine mode. The ASCII reader assumes one uniform serial block with X fastest. The 41 output times include the initial field. [Probes](https://doc.openfoam.com/2306/tools/post-processing/function-objects/sampling/probes/) record U and reduced pressure p_rgh at (2, 0.5, −0.51) in OpenFOAM coordinates. Map vectors from Okeanous to (X,−Z,Y) and back on export. The submerged probe comparison uses the linear unsteady pressure term relative to the hydrostatic column at mean level. Reduced pressure is case-specific. Do not feed it directly into gauge-pressure force quadrature.
+
+| Grid | Mode RMS vs Airy | Reduced pressure RMS | East velocity RMS | Up velocity RMS | Max volume error |
+|---|---:|---:|---:|---:|---:|
+| 80 × 30 | 0.247 mm | 4.147 Pa | 5.68 mm/s | 0.82 mm/s | 1.0022 × 10⁻⁶ m³ |
+| 160 × 60 | 0.192 mm | 2.505 Pa | 5.98 mm/s | 0.24 mm/s | 1.0234 × 10⁻⁶ m³ |
+
+Both meshes passed checkMesh and both runs reached End. Last pressure residuals were 8.235 × 10⁻⁹ and 9.707 × 10⁻⁹. [Errors](../validation/tank/errors.csv) include every gauge row. Horizontal velocity and volume errors increased slightly. Point sampling, nonlinear effects and simultaneous time and space refinement complicate interpretation. These are numerical comparisons over one period, insufficient for an order estimate or engineering certification.
+
+`launch` captures logs and returns a foreground child. Use try_wait, kill and wait, and poll `Progress::parse` on its log. Only run trusted cases. MPI supervision and general mesh ingestion are outside this runner.
+
+## Next tests
+
+For driven waves verify names and dictionaries against matching tutorials before applying the [wave model guide](https://doc.openfoam.com/2312/tools/processing/models/wave/). The standing case has no inlet wave generator or absorber.
 
 Separately test [Foundation 14](https://openfoam.org/release/14/) with foamRun and the incompressibleVoF module. The earlier [module reference](https://cpp.openfoam.org/v12/classFoam_1_1solvers_1_1incompressibleVoF.html) describes two immiscible isothermal phases, optional mesh motion and adaptation. Keep each distribution's dictionaries and runner separate.
 

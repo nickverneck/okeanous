@@ -40,3 +40,20 @@ IWER intervals are XR callback timestamps summarized every 30 samples from a rol
 - GPU polls record the latest asynchronous WebGL timer result every 30 frames where available. At large resolution the default polls ranged from 0.64 to 3.99 ms. Values may repeat and cover the whole render callback. The independent [first large run](../benchmarks/large/metrics.json) verifies actual framebuffer size. Region-specific GPU timings and hardware frame drops remain unmeasured.
 
 72, 90 and 120 Hz allow 13.89, 11.11 and 8.33 ms per whole application frame. A provisional 72 Hz design goal is at most 1 ms CPU and 3 ms GPU incremental cost at p95 for water. This is an engineering target. Establish it on each headset by repeated warm A/B runs with the same scale and additional representative workload, then compare thermal performance. No sustainable hardware rate or gameplay margin is claimed.
+
+## Expanded build · 2026-12-21
+
+Same workstation. Native Bevy release, 300 frame intervals per run in milliseconds. The flume uses the default presentation mode. The other scenes request AutoNoVsync.
+
+| Scene | Median | p95 | p99 |
+|---|---:|---:|---:|
+| Coastal flume | 16.654 | 18.203 | 18.547 |
+| Underwater traverse | 3.530 | 4.464 | 5.339 |
+| Choppy FFT with world inversion per vertex | 3.740 | 8.995 | 10.026 |
+| Choppy FFT with cached labels and forward mapping | 3.522 | 5.151 | 5.568 |
+
+Reproduce the last row with `OCEAN_BENCH=1 OCEAN_CHOP=0.4 OCEAN_CELLS=80 OCEAN_CASCADES=1 cargo run --release --example spectral_ocean`. These single runs suggest a benefit. The original timing predates commit 43d8817. Further samples are needed to characterize variability.
+
+`./dev gpu` validates one compute band on the RTX 3080. [Host submit and wait times](../benchmarks/desktop/gpu.txt) had medians of 107–135 μs for 64² through 512². Every grid point at t = 13.625 s agreed with the f64 transform within 1.914 × 10⁻⁶ m (acceptance 3 × 10⁻⁵ m). This includes queue synchronization and excludes validation readback and rendering. Output, scratch and spectrum buffers occupy 28 N² bytes plus a 16-byte clock, excluding driver overhead. The GPU transform is independent of WebGL2.
+
+The [one-minute IWER run](../benchmarks/desktop/load128/timings.json) with [128 additional markers](../benchmarks/desktop/load128/metrics.json) at 3456 × 1728 recorded 3,592 callback intervals, median 16.7 ms, p95 18.6 ms, p99 20.5 ms and maximum 155.6 ms including startup. The capture reported 12 WebGL draws. Average callback CPU time through capture was 4.24 ms. This desktop emulator run gives no physical headset frame budget. See [reproduction and headset procedure](xr-integration.md).

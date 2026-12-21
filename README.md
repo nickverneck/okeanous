@@ -1,6 +1,6 @@
 # Okeanous
 
-A Rust 2024 SDK for querying and rendering the same moving sea. Use the core in a headless worker, add the Bevy renderer for visualization, or run Ocean Lab and Ocean XR. Early development. **Physical headset validation is pending.**
+A Rust 2024 SDK for querying and rendering the same moving sea. Use the core in a headless worker, add the Bevy renderer for visualization, or run Ocean Lab and Ocean XR. Early development. The developer reported the analytical build working on Steam Frame. Sustained 72 Hz, GPU headroom and the expanded build still require device measurements.
 
 ![Two views of the same Gerstner field in Chromium with IWER](benchmarks/iwer/eyes.png)
 
@@ -14,6 +14,8 @@ cargo run --example analytical_ocean
 cargo run --example spectral_ocean
 cargo run --example floating_objects
 cargo run --example ocean_sampling
+cargo run --release --example underwater_environment
+cargo run --release --example coastal_environment
 cargo run --release -p ocean-lab
 ```
 
@@ -27,7 +29,23 @@ npm ci --prefix web
 ./dev serve
 ```
 
-Try [desktop](http://127.0.0.1:8042/) or [Quest 3 emulation](http://127.0.0.1:8042/?iwer). Run `./dev lan` separately for [headset HTTPS](https://192.168.50.56:8444/) on this LAN. Follow the [certificate and hardware instructions](docs/xr-integration.md) first. The headset archive is generated locally and excluded from Git.
+Try [Ocean Lab](http://127.0.0.1:8042/lab.html), [desktop](http://127.0.0.1:8042/) or [Quest 3 emulation](http://127.0.0.1:8042/?iwer). Run `./dev lan` separately for [headset HTTPS](https://192.168.50.56:8444/) on this LAN. Follow the [certificate and hardware instructions](docs/xr-integration.md) first. The headset archive is generated locally and excluded from Git.
+
+## Compare solvers
+
+[Ocean Lab](http://127.0.0.1:8042/lab.html) overlays the analytical and FFT transects. Switch the lower plot between measured buoy data, the shallow-water solver and two OpenFOAM grids. Replay JSON and CSV exports stay local.
+
+![Ocean Lab with live instruments and measured wave data](benchmarks/desktop/lab.png)
+
+```sh
+./dev validate
+./dev gpu
+./dev buoy
+./dev tank
+HEADED=1 ./dev lab-test
+```
+
+The GPU command requires a compute adapter. The browser test needs the development server. The two CSV comparisons run offline from checked-in records. To reproduce the solver runs see [OpenFOAM](docs/openfoam.md). The [coastal model](docs/numerical-methods.md) supports wetting and drying, conservative disturbances and a separate refracting-wave transect.
 
 ## Use the library
 
