@@ -27,6 +27,7 @@ struct Lab {
     speed: f64,
     paused: bool,
     floats: bool,
+    dive: bool,
 }
 fn sea(preset: usize) -> Analytical {
     let strength = [0.28, 0.8, 1.22][preset] * number("amplitude", 1., 0., 1.25);
@@ -71,7 +72,15 @@ pub fn run(floats: bool, diagnostic: u8) {
 pub fn spectral() {
     start(true, 0, true)
 }
+/// Native waterline traverse. No synthetic camera motion is applied in XR.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn dive() {
+    start_scene(false, 0, false, true);
+}
 fn start(floats: bool, diagnostic: u8, fft: bool) {
+    start_scene(floats, diagnostic, fft, false);
+}
+fn start_scene(floats: bool, diagnostic: u8, fft: bool, dive: bool) {
     #[cfg(target_arch = "wasm32")]
     let mut app = bevy_wxr::app(bevy_wxr::Backend::Auto);
     #[cfg(not(target_arch = "wasm32"))]
@@ -89,6 +98,10 @@ fn start(floats: bool, diagnostic: u8, fft: bool) {
         app.add_systems(Update, measure);
         app
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    if dive {
+        app.add_systems(Update, submerge.after(controls).before(OceanUpdate));
+    }
     let preset = number("preset", 1., 0., 2.) as usize;
     let quality = match option("quality").as_deref() {
         Some("minimal") => 80.,
@@ -110,7 +123,7 @@ fn start(floats: bool, diagnostic: u8, fft: bool) {
         app.add_plugins(OceanPlugin);
     }
     app.insert_resource(Ocean {
-        field: sea(preset),
+        field: if dive { dive_sea(preset) } else { sea(preset) },
         seconds: 0.,
         cells,
         diagnostic: number("view", diagnostic as f64, 0., 2.) as u8,
@@ -120,6 +133,7 @@ fn start(floats: bool, diagnostic: u8, fft: bool) {
         speed: number("speed", 1., 0., 8.),
         paused: false,
         floats,
+        dive,
     })
     .add_systems(Startup, setup)
     .add_systems(Update, (controls, follow).chain().before(OceanUpdate))
@@ -147,6 +161,9 @@ fn setup(
         },
         Transform::from_xyz(3., 6., -5.).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    if lab.dive {
+        return;
+    }
     let deck = meshes.add(Cuboid::new(2.4, 0.14, 2.4));
     c.spawn((
         Mesh3d(deck),
@@ -195,7 +212,11 @@ fn controls(
     let cycle = cycle || select.read().filter(|e| e.1).count() > 0;
     if cycle {
         lab.preset = (lab.preset + 1) % 3;
-        o.field = sea(lab.preset);
+        o.field = if lab.dive {
+            dive_sea(lab.preset)
+        } else {
+            sea(lab.preset)
+        };
     }
     if keys.just_pressed(KeyV) {
         o.diagnostic = (o.diagnostic + 1) % 3;
@@ -387,4 +408,40 @@ fn set_title(window: &mut Window, label: String) {
     if window.title != title {
         window.title = title;
     }
+}
+
+#[cfg(feature = "coastal")]
+pub mod coast;
+
+fn dive_sea(preset: usize) -> Analytical {
+    let env = Environment {
+        depth: 6.,
+        level: 0.,
+        ..default()
+    };
+    let scale = [0.12, 0.27, 0.42][preset];
+    Analytical::new(
+        env,
+        &[
+            (13., scale, 1.1),
+            (7., scale * 0.45, 0.3),
+            (4., scale * 0.2, 2.),
+        ]
+        .map(|(wavelength, amplitude, d)| Wave {
+            direction: DVec2::from_angle(d),
+            wavelength,
+            amplitude,
+            chop: 0.,
+            phase: d,
+        }),
+    )
+    .unwrap()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn submerge(o: Res<Ocean>, mut cam: Single<&mut Transform, With<Camera3d>>) {
+    let phase = o.seconds as f32 * 0.6;
+    let depth = 1.85 * phase.cos() - 0.6;
+    let origin = Vec3::new(0., depth, -phase.sin());
+    let target = origin + Vec3::new(0.25, -0.65 * phase.cos(), -1.);
+    **cam = Transform::from_translation(origin).looking_at(target, Vec3::Y);
 }

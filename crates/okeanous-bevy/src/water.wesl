@@ -59,11 +59,31 @@ fn sky(ray: vec3<f32>) -> vec3<f32> {
     return tint + vec3<f32>(1.,0.74,0.4)*(0.38*pow(light,15.)+0.8*pow(light,480.)+3.*smoothstep(0.99987,0.99996,light));
 }
 
+// Analytic optical path to a level seabed. No scene texture or screen-space ray.
+const extinction = vec3<f32>(0.38,0.114,0.072);
+const scatter = vec3<f32>(0.009,0.155,0.206);
+fn seabed(start:vec3<f32>,ray:vec3<f32>)->vec3<f32>{
+    let d = clamp((start.y-ocean.shape[0].w)/max(0.001,-ray.y),0.,100.);
+    let depth = max(0., ocean.shape[0].z-ocean.shape[0].w);
+    let q = start.xz + d*ray.xz;
+    let t = ocean.info.w;
+    let ripple = sin(3.3*q.x+sin(q.y*2.+t))+cos(4.1*q.y+sin(q.x*2.3-t));
+    let glint = pow(1.-min(abs(ripple),1.),6.);
+    let sand = vec3<f32>(0.87,0.70,0.42)*(0.85+0.08*ripple+0.75*glint);
+    return mix(scatter,sand*exp(-extinction*depth),exp(-extinction*d));
+}
+
 @fragment
 fn fragment(v: Outputs) -> @location(0) vec4<f32> {
     let delta = view.world_position.xyz-v.world;
     let eye = normalize(delta);
-    if (ocean.info.x<0.) {return vec4<f32>(sky(-eye),1.);}
+    let immersion = ocean.shape[0].z-view.world_position.y;
+    if (ocean.info.x<0.) {
+        if (immersion>0.) {
+            return vec4<f32>(seabed(view.world_position.xyz,-eye)*exp(-extinction*immersion*0.45),1.);
+        }
+        return vec4<f32>(sky(-eye),1.);
+    }
     // Short cosmetic capillary ripples attenuate with distance. Diagnostic
     // views use the geometric normals without this shading perturbation.
     var n = normalize(v.normal);
@@ -78,9 +98,19 @@ fn fragment(v: Outputs) -> @location(0) vec4<f32> {
         let weight = (1.-smoothstep(4.,25.,length(delta)))*0.033;
         n = normalize(n+weight*vec3<f32>(detail.x,0.,detail.y));
     }
+    if (immersion>0.) {
+        let through = refract(-eye,-n,1.333);
+        let reflected = seabed(v.world,reflect(-eye,-n));
+        let f = 0.0204+0.9796*pow(1.-max(0.,dot(-n,eye)),5.);
+        let window = select(reflected,mix(sky(through),reflected,f),dot(through,through)>0.5);
+        return vec4<f32>(mix(scatter,window,exp(-extinction*length(delta)))*exp(-extinction*immersion*0.45),1.);
+    }
     let r = reflect(-eye,n);
     let fresnel = 0.0204+0.9796*pow(1.-clamp(dot(n,eye),0.,1.),5.);
-    let body = mix(vec3<f32>(0.002,0.045,0.087),vec3<f32>(0.014,0.32,0.31),clamp(0.2+0.65*(v.world.y-ocean.info.y)+0.35*dot(n,sun),0.,1.));
+    var body = mix(vec3<f32>(0.002,0.045,0.087),vec3<f32>(0.014,0.32,0.31),clamp(0.2+0.65*(v.world.y-ocean.info.y)+0.35*dot(n,sun),0.,1.));
+    if (ocean.info.y-ocean.shape[0].w<30.){
+        body = mix(seabed(v.world,refract(-eye,n,0.7502)),body,smoothstep(10.,30.,ocean.info.y-ocean.shape[0].w));
+    }
     let glitter = pow(clamp(dot(r,sun),0.,1.),260.);
     var water = mix(body,sky(r),fresnel)+vec3<f32>(1.,0.75,0.46)*glitter*1.55;
     water = mix(water,vec3<f32>(0.8,0.94,1.),smoothstep(0.32,0.52,v.compression));

@@ -2,9 +2,13 @@
 //! Advance time and change parameters before [OceanUpdate].
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
-    mesh::Indices,
+    mesh::{Indices, MeshVertexBufferLayoutRef},
+    pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{AsBindGroup, PrimitiveTopology, ShaderType},
+    render::render_resource::{
+        AsBindGroup, PrimitiveTopology, RenderPipelineDescriptor, ShaderType,
+        SpecializedMeshPipelineError,
+    },
     shader::ShaderRef,
 };
 use okeanous::{Analytical, DVec2, OceanField};
@@ -88,6 +92,15 @@ impl Material for Water {
     fn fragment_shader() -> ShaderRef {
         Self::vertex_shader()
     }
+    fn specialize(
+        _: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _: &MeshVertexBufferLayoutRef,
+        _: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -170,11 +183,20 @@ fn update(
         }
     }
     center /= count.max(1) as f32;
+    let (field, seconds): (&dyn OceanField, f64) = match snapshot.as_ref() {
+        Some(s) => (s.field.as_ref(), s.seconds),
+        None => (&o.field, o.seconds),
+    };
+    let env = field.environment();
+    let line = field
+        .surface(center.xz().as_dvec2(), seconds)
+        .map_or(env.level, |s| s.position.y) as f32;
     for (mat, mesh, mut pose, sheet) in &mut parts {
+        let mut water = mats.get_mut(&mat.0).unwrap();
         if sheet {
             let origin = (center.xz() / 2.).round() * 2.;
             pose.translation = Vec3::new(origin.x, 0., origin.y);
-            let mut water = mats.get_mut(&mat.0).unwrap();
+
             if let Some(snapshot) = snapshot.as_ref() {
                 let level = snapshot.field.environment().level;
                 water.params.info = Vec4::new(
@@ -211,7 +233,11 @@ fn update(
             }
         } else {
             pose.translation = center;
+            water.params.info.w = seconds.rem_euclid(4096.) as f32;
         }
+        // Unused lanes of the first shape hold the waterline and bed for both eyes.
+        water.params.shape[0].z = line;
+        water.params.shape[0].w = (env.level - env.depth) as f32;
     }
 }
 

@@ -18,9 +18,14 @@ js-sys = "0.3"
 wasm-bindgen = "=0.2.130"
 
 [features]
-default = ["spectral"]
+default = ["spectral","coastal"]
+coastal = ["okeanous/coastal"]
 spectral = ["okeanous/spectrum"]
 
 [[example]]
 name = "spectral_ocean"
 required-features = ["spectral"]
+
+[[example]]
+name = "coastal_environment"
+required-features = ["coastal"]
