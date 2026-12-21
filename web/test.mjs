@@ -247,6 +247,11 @@ async function run() {
     controllers: report.controllers,
   }));
   await page.waitForFunction((n) => report.frames >= n, before.frame + (benchmark ? 240 : 12));
+  if (benchmark && process.env.SOAK) {
+    await page.waitForFunction(()=>report.xrMinutes?.length>=1,null,{timeout:90000});
+    const minute=await page.evaluate(()=>report.xrMinutes[0]);
+    assert.ok(minute.durationMs>=60000 && minute.samples>0 && minute.p99>=minute.median);
+  }
   const metrics = await page.evaluate(
     ({ t, frame }) => ({
       frames: report.frames - frame,
@@ -274,7 +279,7 @@ async function run() {
       assert.notDeepEqual([eyes.left,eyes.right],[later.left,later.right],"Static frame");
     }
     await writeFile(dir + "/timings.json", JSON.stringify(await page.evaluate(()=>({
-      xrIntervalsMs:report.xrIntervalsMs, cpuMs:report.cpuMs, gpuMs:report.gpuMs,gpuPollsMs:window.timers,
+      xrMinutes:report.xrMinutes, xrIntervalsMs:report.xrIntervalsMs, cpuMs:report.cpuMs, gpuMs:report.gpuMs,gpuPollsMs:window.timers,
       frames:report.frames, nominalHz:report.nominalHz, fps:report.fps, estimatedMissed: report.estimatedMissed
     })),null,2));
     assert(eyes.left > 1 && eyes.right > 1, "Flat eye image");
