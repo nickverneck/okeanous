@@ -28,7 +28,8 @@ fn shapes_displace_and_invert() {
         assert!(matches!(m.choppy_frame(2., 100.), Err(Error::Folding)));
         for i in 0..150 {
             let q = DVec2::new(i as f64 * 1.3 + 0.03, -3.2);
-            let a = f.forward(q);
+            let a = f.parametric_surface(q, 2.).unwrap();
+            assert_eq!(a, f.forward(q));
             let p = DVec2::new(a.position.x, a.position.z);
             let b = f.surface(p, 2.).unwrap();
             assert!(a.position.distance(b.position) < 1e-9);

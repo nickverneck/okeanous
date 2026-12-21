@@ -93,6 +93,11 @@ pub trait OceanField: Send + Sync {
     fn environment(&self) -> Environment;
     fn capabilities(&self) -> Capabilities;
     fn surface(&self, xz: DVec2, t: f64) -> Result<Surface, Error>;
+    /// Parametric point for tessellation. Its horizontal position may differ
+    /// from the supplied grid coordinate. Use surface() for world queries.
+    fn parametric_surface(&self, grid: DVec2, t: f64) -> Result<Surface, Error> {
+        self.surface(grid, t)
+    }
     fn sample(&self, p: DVec3, t: f64) -> Result<Sample, Error> {
         if !p.is_finite() {
             return Err(Error::Invalid);
@@ -231,6 +236,12 @@ impl OceanField for Analytical {
             hydrostatic: flat,
             fluid_velocity: flat,
         }
+    }
+    fn parametric_surface(&self, grid: DVec2, t: f64) -> Result<Surface, Error> {
+        if !grid.is_finite() || !t.is_finite() {
+            return Err(Error::Invalid);
+        }
+        Ok(self.evaluate(grid, t).0)
     }
     fn surface(&self, xz: DVec2, t: f64) -> Result<Surface, Error> {
         if !xz.is_finite() || !t.is_finite() {

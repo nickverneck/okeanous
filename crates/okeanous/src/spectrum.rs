@@ -433,6 +433,9 @@ impl ChoppyFrame {
     }
     pub fn forward(&self, q: DVec2) -> Surface {
         let (p, j) = self.map(q);
+        self.project(q, p, j)
+    }
+    fn project(&self, q: DVec2, p: DVec2, j: glam::DMat2) -> Surface {
         let h = self.height.values(q);
         let slope = j.inverse().transpose() * DVec2::new(h.x, h.z);
         self.height.at(p, DVec3::new(slope.x, h.y, slope.y))
@@ -445,6 +448,15 @@ impl OceanField for ChoppyFrame {
     fn capabilities(&self) -> Capabilities {
         self.height.capabilities()
     }
+    fn parametric_surface(&self, grid: DVec2, t: f64) -> Result<Surface, Error> {
+        if !grid.is_finite() {
+            return Err(Error::Invalid);
+        }
+        if t != self.height.t {
+            return Err(Error::OutsideTime);
+        }
+        Ok(self.forward(grid))
+    }
     fn surface(&self, p: DVec2, t: f64) -> Result<Surface, Error> {
         if !p.is_finite() {
             return Err(Error::Invalid);
@@ -453,13 +465,22 @@ impl OceanField for ChoppyFrame {
             return Err(Error::OutsideTime);
         }
         let mut q = p;
-        for _ in 0..16 {
+        // Bilinear derivatives can jump across cell boundaries. If Newton
+        // cycles, the certified contraction still supplies a convergent map.
+        for step in 0..640 {
+            if step == 16 {
+                q = p;
+            }
             let (x, j) = self.map(q);
             let residual = x - p;
             if residual.length_squared() < 1e-20 {
-                return Ok(self.forward(q));
+                return Ok(self.project(q, x, j));
             }
-            q -= j.inverse() * residual;
+            q -= if step < 16 {
+                j.inverse() * residual
+            } else {
+                residual
+            };
         }
         Err(Error::NoConvergence)
     }

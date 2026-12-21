@@ -165,15 +165,24 @@ fn setup(
         })),
     ));
 }
+#[derive(Default)]
+struct GridCache {
+    origin: Option<Vec2>,
+    labels: Vec<DVec2>,
+}
 fn update(
     o: Res<Ocean>,
     mut mats: ResMut<Assets<Water>>,
     mut meshes: ResMut<Assets<Mesh>>,
     snapshot: Option<Res<Snapshot>>,
-    mut previous: Local<Option<Vec2>>,
+    mut cache: Local<GridCache>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut parts: Query<(&MeshMaterial3d<Water>, &Mesh3d, &mut Transform, Has<Sheet>)>,
 ) {
+    let GridCache {
+        origin: previous,
+        labels,
+    } = &mut *cache;
     let mut center = Vec3::ZERO;
     let mut count = 0;
     for (cam, pose) in &cameras {
@@ -207,20 +216,39 @@ fn update(
                 );
                 if snapshot.is_changed() || *previous != Some(origin) {
                     let mut grid = meshes.get_mut(&mesh.0).unwrap();
-                    let Some(bevy::mesh::VertexAttributeValues::Float32x3(positions)) =
-                        grid.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+                    use bevy::mesh::VertexAttributeValues::Float32x3;
+                    let Some(Float32x3(mut normals)) =
+                        grid.remove_attribute(Mesh::ATTRIBUTE_NORMAL)
                     else {
                         unreachable!()
                     };
-                    let mut normals = Vec::with_capacity(positions.len());
-                    for point in positions {
-                        let xz = origin + Vec2::new(point[0], point[2]);
+                    let Some(Float32x3(positions)) = grid.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+                    else {
+                        unreachable!()
+                    };
+                    if labels.is_empty() {
+                        labels.extend(
+                            positions
+                                .iter()
+                                .map(|p| DVec2::new(p[0] as f64, p[2] as f64)),
+                        );
+                    }
+                    // Retain the original labels across ticks and origin snaps.
+                    // Horizontal displacement must never accumulate in the mesh.
+                    let base = origin.as_dvec2();
+                    for ((point, normal), label) in
+                        positions.iter_mut().zip(&mut normals).zip(labels.iter())
+                    {
                         let s = snapshot
                             .field
-                            .surface(xz.as_dvec2(), snapshot.seconds)
+                            .parametric_surface(base + *label, snapshot.seconds)
                             .expect("snapshot must cover grid");
-                        point[1] = (s.position.y - level) as f32;
-                        normals.push(s.normal.as_vec3().to_array());
+                        *point = [
+                            (s.position.x - base.x) as f32,
+                            (s.position.y - level) as f32,
+                            (s.position.z - base.y) as f32,
+                        ];
+                        *normal = s.normal.as_vec3().to_array();
                     }
                     grid.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
                     *previous = Some(origin);
