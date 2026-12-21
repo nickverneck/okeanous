@@ -254,3 +254,6 @@ pub mod spectrum;
 
 #[cfg(all(feature = "openfoam", not(target_arch = "wasm32")))]
 pub mod openfoam;
+
+#[cfg(feature = "coastal")]
+pub mod coastal;

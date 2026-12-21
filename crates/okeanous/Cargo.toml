@@ -9,6 +9,7 @@ glam = "0.33.12"
 rustfft = { version = "6.4.1", optional = true }
 
 [features]
+coastal = []
 openfoam = []
 spectrum = ["dep:rustfft"]
 
@@ -23,3 +24,7 @@ required-features=["openfoam"]
 [[example]]
 name="cfd"
 required-features=["openfoam"]
+
+[[example]]
+name="numerical_wave_tank"
+required-features=["coastal"]
