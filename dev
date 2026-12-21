@@ -46,15 +46,19 @@ smoke|xr|benchmark)
 bench-native) OCEAN_BENCH=1 cargo run --locked --release -p ocean-lab;;
 parity) OCEAN_FIXTURE="$PWD/target/parity.bin" cargo test --locked --workspace --lib packed_parameters; node web/parity.mjs;;
 cpu|csv) cargo run --locked --quiet --release -p okeanous --features spectrum --example reference -- "$1";;
-cfd)
+cfd|foam)
+ command_name=$1
  if [[ -f target/foam/usr/lib/openfoam/openfoam2512/etc/bashrc ]]; then
     set +eu; source target/foam/usr/lib/openfoam/openfoam2512/etc/bashrc; set -eu
  fi
- cargo run --locked --quiet -p okeanous --features openfoam --example cfd -- "${2:?provide a fresh case directory}" "${3:-regular}";;
+ if [[ $command_name == foam ]]; then
+    cargo run --locked --quiet -p okeanous --features openfoam --example wave_tank
+ else
+    cargo run --locked --quiet -p okeanous --features openfoam --example cfd -- "${2:?provide a fresh case directory}" "${3:-regular}"
+ fi;;
 buoy) cargo run --locked --quiet --release -p okeanous --features spectrum --example buoy_comparison;;
 tank) cargo run --locked --quiet --release -p okeanous --features coastal --example numerical_wave_tank -- "${2:-validation/tank/vof.csv}";;
 gpu) cargo run --locked --release -p okeanous-gpu --example gpu_fft;;
-foam) cargo run --locked --quiet -p okeanous --features openfoam --example wave_tank;;
 validate) cargo test --workspace --locked --all-features;;
 *) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | tank [vof.csv] | gpu | foam | cfd CASE [fine] | validate';;
 esac
