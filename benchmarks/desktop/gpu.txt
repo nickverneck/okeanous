@@ -1,0 +1,5 @@
+NVIDIA GeForce RTX 3080
+64² host submit + wait us: median 106.84 p95 148.67 p99 300.31, max error 1.767e-6 m
+128² host submit + wait us: median 115.64 p95 324.11 p99 456.41, max error 1.616e-6 m
+256² host submit + wait us: median 111.35 p95 420.31 p99 452.00, max error 1.854e-6 m
+512² host submit + wait us: median 135.08 p95 156.82 p99 310.46, max error 1.914e-6 m

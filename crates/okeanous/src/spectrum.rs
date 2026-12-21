@@ -48,8 +48,8 @@ pub struct Bin {
     pub wavevector: DVec2,
     pub omega: f64,
     pub variance: f64,
-    phase: f64,
-    index: usize,
+    pub phase: f64,
+    pub index: usize,
 }
 struct Plan {
     band: Band,
@@ -162,6 +162,10 @@ impl Spectral {
             a: self.frame(start)?,
             b: self.frame(end)?,
         })
+    }
+    /// Discrete bins for one independently normalized sea system, in FFT order.
+    pub fn component(&self, index: usize) -> Option<(Band, &[Bin])> {
+        self.plans.get(index).map(|p| (p.band, p.bins.as_slice()))
     }
     pub fn bins(&self) -> impl Iterator<Item = &Bin> {
         self.plans.iter().flat_map(|p| p.bins.iter())

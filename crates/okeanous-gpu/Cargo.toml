@@ -1,0 +1,12 @@
+[package]
+name="okeanous-gpu"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+
+[dependencies]
+okeanous={workspace=true,features=["spectrum"]}
+wgpu={version="=30.0.2",default-features=false,features=["wgsl","vulkan","metal","dx12"]}
+
+[dev-dependencies]
+futures-lite="2.7"
