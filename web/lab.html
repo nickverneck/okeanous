@@ -15,7 +15,7 @@ button,select,summary{cursor:pointer}button:hover{background:#285063}button:disa
 button.primary{background:#67e6ca;color:#00212b;font-weight:600}canvas{display:block;width:100%;border-radius:9px}
 .plots,.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fields label{display:grid;gap:5px}summary{margin-top:14px}
 #dual{grid-column:1/-1}.fields{margin-bottom:18px}#export{display:flex;gap:6px}#export button{flex:1}
-#legend{font-size:12px;color:#ffc47b}#energy{color:#67e6ca}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#legend,#series{font-size:12px;color:#ffc47b}#energy{color:#67e6ca}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:880px){main{grid-template-columns:1fr}.plots{grid-template-columns:1fr}}
 </style>
 <body id="lab">
@@ -32,6 +32,16 @@ button.primary{background:#67e6ca;color:#00212b;font-weight:600}canvas{display:b
 <section><h2>FFT variance density · m²/Hz</h2><canvas width="480" height="166"></canvas><small id="energy"></small></section>
 <section><h2>Airy gauge pressure · kPa</h2><canvas width="480" height="166"></canvas><small>2 m below mean sea level</small></section>
 </div>
+<section style="margin-top:12px">
+<div class="row"><h2>Reference data</h2><select id="reference">
+<option value="tank">Standing tank · error vs Airy</option>
+<option value="swe">Shallow water · error vs Airy</option>
+<option value="buoy">Buoy 46042 · spectrum</option>
+</select></div>
+<p id="series"></p>
+<canvas id="referenceChart" width="960" height="190"></canvas>
+<small id="footnote"></small>
+</section>
 </div>
 <aside>
 <h2>Simulation</h2>

@@ -37,6 +37,9 @@ try {
   await page.click('[data-action="play"]');
   await page.waitForFunction(()=>oceanTrace[0]>1);
   await mkdir("web/artifacts",{recursive:true});
+  await page.waitForFunction(()=>document.querySelector("#footnote").textContent.includes("0.247"));
+  await page.selectOption("#reference","buoy");
+  assert.match(await page.textContent("#footnote"),/0.647/);
   await page.screenshot({path:"web/artifacts/lab.png",fullPage:true});
   assert.deepEqual(errors,[]);
   console.log("Lab trace, controls, CSV, exact replay, TMA and reset passed");

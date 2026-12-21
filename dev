@@ -11,7 +11,7 @@ web|package)
     mkdir -p dist/pkg
     cp LICENSE-* NOTICE.md web/index.html web/lab.html web/lab.js dist/
     sed '/import(".\/emulate.js")/d;s/embedded:params.has("iwer")/embedded:false/' web/boot.js >dist/boot.js
-    cp -r web/pkg/{xr,ocean-lab.js,ocean-lab_bg.wasm} dist/pkg/
+    cp -r web/pkg/{xr,references.json,ocean-lab.js,ocean-lab_bg.wasm} dist/pkg/
     python3 -m zipfile -c headset.zip dist serve.py docs/xr-integration.md
   fi;;
 lab-test) node web/lab-test.mjs;;

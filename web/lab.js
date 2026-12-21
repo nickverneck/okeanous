@@ -49,7 +49,7 @@ $("#configFile").onclick=()=>{
   download("ocean-replay.json",JSON.stringify({url:replay.href,options:Object.fromEntries(replay.searchParams)},null,2),"application/json");
 };
 const plots=document.querySelectorAll(".plots canvas");
-function draw(canvas,lines,left,right,limit=0){
+function draw(canvas,lines,left,right,limit=0,x=null){
   const c=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
   const vals=lines.flat().filter(Number.isFinite);
   const hi=limit||Math.max(.01,...vals)*1.06;
@@ -64,7 +64,7 @@ function draw(canvas,lines,left,right,limit=0){
   c.fillText(left,57,h-5);c.fillText(right,w-64,h-5);
   lines.forEach((values,index)=>{
     c.strokeStyle=["#66e4c7","#ffc47b"][index];c.lineWidth=2;c.beginPath();
-    values.forEach((v,i)=>c.lineTo(57+i*(w-65)/(values.length-1),10+(hi-v)*(h-40)/(hi-lo)));
+    values.forEach((v,i)=>c.lineTo(57+(w-65)*(x?(x[i]-x[0])/(x.at(-1)-x[0]):i/(values.length-1)),10+(hi-v)*(h-40)/(hi-lo)));
     c.stroke();
   });
 }
@@ -86,3 +86,32 @@ $("#csv").onclick=()=>{
   for(let i=82;i<last.length;i+=10)lines.push([last[0],...last.slice(i,i+10)].join(","));
   download("transect.csv",lines.join("\n"),"text/csv");
 };
+
+async function references(){
+  const {tank,fine,buoy}=await (await fetch("./pkg/references.json")).json();
+  const el=$("#reference");
+  const canvas=$("#referenceChart");
+  const legend=(a,b)=>$("#series").innerHTML="<b>━ "+a+"</b> &nbsp; ━ "+b;
+  const note=t=>$("#footnote").textContent=t;
+  function update(){
+    if(el.value==="buoy"){
+      legend("Measured","JONSWAP fit · m²/Hz");
+      const error=buoy.reduce((v,r)=>v+r.width_hz*Math.abs(r.measured_m2_hz-r.jonswap_m2_hz),0);
+      const m0=buoy.reduce((v,r)=>v+r.width_hz*r.measured_m2_hz,0);
+      draw(canvas,[buoy.map(r=>r.measured_m2_hz),buoy.map(r=>r.jonswap_m2_hz)],"0.0325 Hz","0.485 Hz",0,buoy.map(r=>r.frequency_hz));
+      note("NOAA NDBC · 21 Dec 2026 04:50 UTC · Hm0 "+(4*Math.sqrt(m0)).toFixed(2)+" m · Normalized absolute error "+(error/m0).toFixed(3));
+    }else{
+      const swe=el.value==="swe";
+      if(swe)legend("Finite volume","Long-wave theory · mm");
+      else legend("interFoam 80 × 30","160 × 60 · mm");
+      const a=tank.map(r=>1000*((swe?r.finite_volume_m:r.vof_m)-r.airy_m));
+      const b=swe?tank.map(r=>1000*(r.long_wave_m-r.airy_m)):fine.map(r=>1000*(r.vof_mode_m-r.linear_mode_m));
+      const rms=v=>Math.sqrt(v.reduce((s,y)=>s+y*y,0)/v.length).toFixed(3);
+      draw(canvas,[a,b],"0 s","5.237 s",swe?7:.6);
+      note("First mode · 8 m tank · 1 m depth · RMS errors "+rms(a)+" and "+rms(b)+" mm");
+    }
+  }
+  el.onchange=update;
+  update();
+}
+references().catch(e=>$("#footnote").textContent=String(e));
