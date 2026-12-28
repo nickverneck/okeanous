@@ -3,6 +3,8 @@
 use super::*;
 use rustfft::{Fft, FftPlanner, num_complex::Complex64};
 use std::sync::Arc;
+mod volume;
+pub use volume::{VolumeFrame, VolumeInterval};
 
 /// Spectral shape. All variants normalize to the band's target variance.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -223,17 +225,20 @@ impl Spectral {
     }
 }
 impl Plan {
-    fn inverse(&self, mut data: Vec<Complex64>) -> Tile {
+    fn inverse_complex(&self, data: &mut [Complex64], scratch: &mut [Complex64]) {
         let n = self.band.n;
-        let mut scratch = vec![Complex64::default(); self.fft.get_inplace_scratch_len()];
         for _ in 0..2 {
-            self.fft.process_with_scratch(&mut data, &mut scratch);
+            self.fft.process_with_scratch(data, scratch);
             for i in 0..n {
                 for j in 0..i {
                     data.swap(i * n + j, j * n + i);
                 }
             }
         }
+    }
+    fn inverse(&self, mut data: Vec<Complex64>) -> Tile {
+        let mut scratch = vec![Complex64::default(); self.fft.get_inplace_scratch_len()];
+        self.inverse_complex(&mut data, &mut scratch);
         Tile {
             band: self.band,
             h: data.into_iter().map(|v| v.re).collect(),
