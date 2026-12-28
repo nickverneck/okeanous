@@ -3,6 +3,9 @@
 use okeanous::spectrum::Spectral;
 use wgpu::{util::DeviceExt, *};
 
+mod volume;
+pub use volume::{GpuProbes, GpuVolume};
+
 /// Persistent device resources for one periodic band. Create one per cascade.
 pub struct GpuBand {
     n: u32,
@@ -25,7 +28,7 @@ impl GpuBand {
         {
             return Err("insufficient device limits");
         }
-        let code = include_str!("transform.wgsl")
+        let code = concat!(include_str!("inverse.wgsl"), include_str!("transform.wgsl"))
             .replace("GRID_SIZE", &format!("{n}u"))
             .replace("GRID_BITS", &format!("{}u", n.ilog2()));
         let module = device.create_shader_module(ShaderModuleDescriptor {

@@ -1,0 +1,4 @@
+NVIDIA GeForce RTX 3080
+2 x 64², 9 layers + 4096 probes, encode/submit/wait us: median 151.371 p95 316.612 p99 423.382
+4096 probes x 3 times: max height, normal, velocity, acceleration, gauge, wave errors (SI) [1.4392946966479414e-6, 6.465907083751263e-7, 9.140241665799849e-7, 1.5837413965266715e-6, 0.01754746015649289, 0.006300877413650596]
+131 probes x 3 times: max height, normal, velocity, acceleration, gauge, wave errors (SI) [7.003803048633017e-8, 8.84607305652534e-8, 3.617521114815616e-8, 8.655705923567012e-8, 0.0009318047832493903, 0.00023021265008082992]
