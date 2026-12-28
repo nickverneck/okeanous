@@ -187,6 +187,27 @@ impl Coastal {
     }
     /// Advance by a requested interval, taking as many CFL-limited steps as needed.
     pub fn advance(&mut self, seconds: f64) -> Result<usize, Error> {
+        Ok(self.advance_loaded(seconds, &[])?.steps)
+    }
+
+    /// Apply moving surface pressure sources through all CFL substeps.
+    /// Source centres refer to the beginning of this call. The caller owns
+    /// body integration and applies each returned horizontal impulse once.
+    pub fn advance_loaded(
+        &mut self,
+        seconds: f64,
+        loads: &[MovingLoad],
+    ) -> Result<Exchange, Error> {
+        let start = self.t;
+        let mut speed_limit = 0.0_f64;
+        let mut force_limit = 0.0;
+        for load in loads {
+            load.validate(self.grid, seconds)?;
+            speed_limit = speed_limit.max(load.velocity.length());
+            // |grad p| <= 2 * peak / radius for the compact cubic.
+            force_limit += 2. * load.peak_pa / (self.env.density * load.radius);
+        }
+        let mut reactions = vec![DVec2::ZERO; loads.len()];
         let end = self.t + seconds;
         if !end.is_finite() || seconds < 0. {
             return Err(Error::Invalid);
@@ -198,15 +219,22 @@ impl Coastal {
                 speed = speed
                     .max(c.velocity().abs().max_element() + (self.env.gravity * c.depth).sqrt());
             }
-            let dt = (end - self.t).min(0.4 * self.grid.spacing / speed);
+            let dx = self.grid.spacing;
+            let dt = (end - self.t)
+                .min(0.4 * dx / speed)
+                .min(0.4 * dx / speed_limit)
+                .min((0.2 * dx / force_limit).sqrt());
             if dt <= 0. || dt + self.t == self.t {
                 return Err(Error::NoConvergence);
             }
             self.step(dt)?;
+            for (load, impulse) in loads.iter().zip(&mut reactions) {
+                *impulse += self.pressure_step(load, self.t - start + dt * 0.5, dt);
+            }
             self.t += dt;
             steps += 1;
         }
-        Ok(steps)
+        Ok(Exchange { steps, reactions })
     }
     fn step(&mut self, dt: f64) -> Result<(), Error> {
         self.next.copy_from_slice(&self.cells);
@@ -358,3 +386,6 @@ fn face(a: Column, b: Column, n: DVec2, g: f64) -> Flux {
 
 mod transect;
 pub use transect::{RayPoint, Transect};
+
+mod wake;
+pub use wake::{Exchange, MovingLoad};

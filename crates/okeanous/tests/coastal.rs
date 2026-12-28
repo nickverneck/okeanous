@@ -145,3 +145,73 @@ fn shoaling_snell_and_depth_limited_breaking() {
         losses
     );
 }
+
+#[test]
+fn two_moving_loads_leave_a_free_wake_and_balance_momentum() {
+    let grid = Grid {
+        size: [64, 32],
+        origin: DVec2::ZERO,
+        spacing: 0.25,
+        edges: [Edge::Periodic; 2],
+    };
+    let mut sea = Coastal::new(
+        grid,
+        Environment {
+            depth: 1.,
+            ..Default::default()
+        },
+        |_| Column {
+            depth: 1.,
+            bed: -1.,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let first = MovingLoad {
+        center: DVec2::new(14.8, 3.1),
+        velocity: DVec2::new(4., 0.7),
+        radius: 1.25,
+        peak_pa: 650.,
+    };
+    let second = MovingLoad {
+        center: DVec2::new(4., 4.),
+        velocity: DVec2::new(-2., 0.),
+        ..first
+    };
+    let before = sea.volume();
+    assert!(
+        sea.advance_loaded(
+            1.,
+            &[MovingLoad {
+                radius: 0.3,
+                ..first
+            }]
+        )
+        .is_err()
+    );
+    assert_eq!(sea.seconds(), 0.);
+    let mut repeat = sea.clone();
+    let result = sea.advance_loaded(1., &[first, second]).unwrap();
+    let rhs = repeat.advance_loaded(1., &[first, second]).unwrap();
+    assert!(result.steps > 30);
+    assert_eq!(result.reactions, rhs.reactions);
+    assert!(result.reactions[0].dot(first.velocity) < 0.);
+    assert!(result.reactions[1].dot(second.velocity) < 0.);
+    assert!((sea.momentum() + result.reactions.iter().sum::<DVec2>()).length() < 1e-9);
+    let peak = |s: &Coastal| {
+        s.columns()
+            .iter()
+            .map(|c| c.elevation().abs())
+            .fold(0., f64::max)
+    };
+    let forced = peak(&sea);
+    sea.advance(0.5).unwrap();
+    let free = peak(&sea);
+    assert!(free > 0.001 && free < forced);
+    assert!((before - sea.volume()).abs() < 1e-10);
+    assert!((sea.momentum() + result.reactions.iter().sum::<DVec2>()).length() < 1e-9);
+    eprintln!(
+        "peak elevation magnitude forced {forced:.6} m, free {free:.6} m, reactions {:?}",
+        result.reactions
+    );
+}
