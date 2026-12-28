@@ -64,5 +64,5 @@ volume) shift; cargo run --locked --quiet --release -p okeanous --features spect
 gpu-volume) cargo run --locked --release -p okeanous-gpu --example gpu_volume;;
 gpu) cargo run --locked --release -p okeanous-gpu --example gpu_fft;;
 validate) cargo test --workspace --locked --all-features;;
-*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | volume [bench|csv|tank gauge.csv] | tank [vof.csv] | gpu | gpu-volume | wake | naval-check | foam | cfd CASE [fine] | validate';;
+*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | volume [bench|csv|tank gauge.csv] | tank [vof.csv] | gpu | gpu-volume | wake | naval-check | foam | cfd CASE [half-step|fine] | validate';;
 esac

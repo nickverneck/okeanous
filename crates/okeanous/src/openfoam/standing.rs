@@ -41,6 +41,13 @@ impl StandingWave {
     }
     /// Create a new case. Existing destinations are never overwritten.
     pub fn generate(self, root: &Path) -> io::Result<()> {
+        self.generate_with_step_scale(root, 1.)
+    }
+    /// Refine only the nominal and maximum timestep (0 < scale <= 1).
+    pub fn generate_with_step_scale(self, root: &Path, scale: f64) -> io::Result<()> {
+        if !(scale > 0. && scale <= 1.) {
+            return Err(io::Error::other("invalid step scale"));
+        }
         let tank = self.tank;
         let mesh = tank
             .mesh()?
@@ -63,8 +70,8 @@ impl StandingWave {
         fs::write(root.join("system/blockMeshDict"), mesh)?;
         let end = self.period();
         let dz = (tank.depth + tank.air) / nz as f64;
-        let dt =
-            (end / 500.).min(0.2 * dz.min(tank.length / nx as f64) / (9.81 * tank.depth).sqrt());
+        let dt = scale
+            * (end / 500.).min(0.2 * dz.min(tank.length / nx as f64) / (9.81 * tank.depth).sqrt());
         let gauge = tank.length / 4.;
         let z = -0.51 * tank.depth;
         write_dict(

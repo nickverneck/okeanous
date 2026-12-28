@@ -5,10 +5,16 @@ fn main() -> std::io::Result<()> {
     let path = std::env::args().nth(1).expect("provide a new directory");
     let root = Path::new(&path);
     let mut wave = StandingWave::default();
-    if std::env::args().nth(2).as_deref() == Some("fine") {
-        wave.tank.cells = [160, 60];
-    }
-    wave.generate(root)?;
+    let scale = match std::env::args().nth(2).as_deref() {
+        None | Some("regular") => 1.,
+        Some("fine") => {
+            wave.tank.cells = [160, 60];
+            1.
+        }
+        Some("half-step") => 0.5,
+        _ => return Err(io::Error::other("expected regular, half-step or fine")),
+    };
+    wave.generate_with_step_scale(root, scale)?;
     let exe = discover();
     for (name, bin) in [
         ("blockMesh", exe.block_mesh),
