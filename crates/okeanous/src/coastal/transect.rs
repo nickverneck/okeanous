@@ -139,6 +139,8 @@ impl OceanField for Transect {
             surface_motion: true,
             hydrostatic: false,
             fluid_velocity: false,
+            fluid_acceleration: false,
+            wave_pressure: false,
         }
     }
     fn environment(&self) -> Environment {
@@ -153,6 +155,8 @@ impl OceanField for Transect {
         }
         let (surface, depth) = self.evaluate(DVec2::new(p.x, p.z), t)?;
         Ok(Sample {
+            fluid_acceleration: None,
+            wave_pressure_pa: None,
             surface,
             wet: p.y >= self.env.level - depth && p.y <= surface.position.y,
             fluid_velocity: None,

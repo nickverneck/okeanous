@@ -201,3 +201,46 @@ fn airy_column_and_pressure_load() {
     assert_eq!(tide.depth, 4.);
     assert_eq!(tide.level - tide.depth, -5.);
 }
+
+#[test]
+fn airy_acceleration_is_intrinsic_and_pressure_has_a_datum() {
+    use okeanous::interaction::Airy;
+    let env = Environment {
+        level: 3.,
+        depth: 5.,
+        current: DVec2::new(2., -1.),
+        ..Default::default()
+    };
+    let wave = Wave {
+        chop: 0.,
+        phase: 0.,
+        amplitude: 0.1,
+        ..mode()
+    };
+    let field = Airy::new(env, &[wave]).unwrap();
+    let m = field.geometry().modes()[0];
+    let bed = DVec3::new(0., -2., 0.);
+    let s = field.sample(bed, 0.).unwrap();
+    let d = DVec3::new(m.direction.x, 0., m.direction.y);
+    let expected = -d * m.amplitude * m.omega.powi(2) / (m.k * env.depth).sinh();
+    assert!(expected.distance(s.fluid_acceleration.unwrap()) < 1e-13);
+    let crest = Airy::new(
+        env,
+        &[Wave {
+            phase: std::f64::consts::FRAC_PI_2,
+            ..wave
+        }],
+    )
+    .unwrap();
+    let s = crest.sample(DVec3::Y * 3.1, 0.).unwrap();
+    assert!((s.wave_pressure_pa.unwrap() - env.density * env.gravity * 0.1).abs() < 1e-10);
+    assert!(s.gauge_pa.unwrap().abs() < 1e-10);
+    assert!((s.fluid_acceleration.unwrap().y + m.amplitude * m.omega.powi(2)).abs() < 1e-12);
+    assert!(
+        field
+            .sample(DVec3::Y * 4., 0.)
+            .unwrap()
+            .fluid_acceleration
+            .is_none()
+    );
+}

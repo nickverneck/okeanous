@@ -56,6 +56,8 @@ impl OceanField for Airy {
             surface_motion: true,
             hydrostatic: self.0.modes().is_empty(),
             fluid_velocity: true,
+            fluid_acceleration: true,
+            wave_pressure: true,
         }
     }
     fn surface(&self, p: DVec2, t: f64) -> Result<Surface, Error> {
@@ -70,7 +72,8 @@ impl OceanField for Airy {
         let z = (p.y - s.surface.position.y) * e.depth / (e.depth + s.surface.position.y - e.level);
         let xz = DVec2::new(p.x, p.z) - e.current * t;
         let mut v = horizontal(e.current);
-        let mut head = e.level - p.y;
+        let mut acceleration = DVec3::ZERO;
+        let mut head = 0.;
         for m in self.0.modes() {
             let (sin, cos) = (m.k * m.direction.dot(xz) - m.omega * t + m.phase).sin_cos();
             // Divide all hyperbolic functions by exp(kh) to stay bounded in deep water.
@@ -80,9 +83,13 @@ impl OceanField for Airy {
             let speed = m.amplitude * m.omega / (-bottom.exp_m1());
             v += horizontal(m.direction) * (speed * sin * (rise + fall))
                 - DVec3::Y * (speed * cos * (rise - fall));
+            acceleration -= horizontal(m.direction) * (speed * m.omega * cos * (rise + fall))
+                + DVec3::Y * (speed * m.omega * sin * (rise - fall));
             head += m.amplitude * sin * (rise + fall) / (1. + bottom.exp());
         }
-        s.gauge_pa = Some(e.density * e.gravity * head);
+        s.wave_pressure_pa = Some(e.density * e.gravity * head);
+        s.gauge_pa = Some(e.density * e.gravity * (e.level - p.y + head));
+        s.fluid_acceleration = Some(acceleration);
         s.fluid_velocity = Some(v);
         Ok(s)
     }

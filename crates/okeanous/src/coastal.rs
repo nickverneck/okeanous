@@ -299,6 +299,8 @@ impl OceanField for Coastal {
             surface_motion: false,
             hydrostatic: true,
             fluid_velocity: true,
+            fluid_acceleration: false,
+            wave_pressure: false,
         }
     }
     /// Dry cells return bed elevation. Check wetness or column depth before use.
@@ -317,6 +319,8 @@ impl OceanField for Coastal {
         let c = self.column(xz)?;
         let wet = c.depth > DRY && p.y >= c.bed && p.y <= c.elevation();
         Ok(Sample {
+            fluid_acceleration: None,
+            wave_pressure_pa: None,
             surface,
             wet,
             fluid_velocity: wet.then(|| horizontal(c.velocity())),

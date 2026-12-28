@@ -80,12 +80,18 @@ pub struct Sample {
     /// Gauge pressure in Pa. Unavailable outside water or without a pressure model.
     pub gauge_pa: Option<f64>,
     pub fluid_velocity: Option<DVec3>,
+    /// Linearized material acceleration of water (m/s²), distinct from surface motion.
+    pub fluid_acceleration: Option<DVec3>,
+    /// Wave-induced pressure relative to the mean hydrostatic column (Pa).
+    pub wave_pressure_pa: Option<f64>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Capabilities {
     pub surface_motion: bool,
     pub hydrostatic: bool,
     pub fluid_velocity: bool,
+    pub fluid_acceleration: bool,
+    pub wave_pressure: bool,
 }
 
 /// Queries use displaced world coordinates. Snapshot providers can reject stale times.
@@ -111,6 +117,9 @@ pub trait OceanField: Send + Sync {
             surface,
             wet,
             gauge_pa: (wet && caps.hydrostatic).then_some(e.gravity * e.density * h),
+            fluid_acceleration: (wet && caps.fluid_acceleration && caps.hydrostatic)
+                .then_some(DVec3::ZERO),
+            wave_pressure_pa: (wet && caps.wave_pressure && caps.hydrostatic).then_some(0.),
             fluid_velocity: (wet && caps.fluid_velocity).then_some(horizontal(e.current)),
         })
     }
@@ -235,6 +244,8 @@ impl OceanField for Analytical {
             surface_motion: true,
             hydrostatic: flat,
             fluid_velocity: flat,
+            fluid_acceleration: flat,
+            wave_pressure: flat,
         }
     }
     fn parametric_surface(&self, grid: DVec2, t: f64) -> Result<Surface, Error> {

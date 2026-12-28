@@ -278,6 +278,8 @@ impl OceanField for Frame {
             surface_motion: false,
             hydrostatic: false,
             fluid_velocity: false,
+            fluid_acceleration: false,
+            wave_pressure: false,
         }
     }
     fn surface(&self, xz: DVec2, t: f64) -> Result<Surface, Error> {
