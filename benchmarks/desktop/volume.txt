@@ -1,4 +1,5 @@
 two 64x64 cascades, 9 layers, 3142 bins
-direct single point: median 386.082 p95 448.472 p99 520.322 us
-cached batch 4096: median 1435.075 p95 1618.106 p99 1874.287 us
-build volume: median 6438.494 p95 8192.881 p99 8611.863 us
+direct single point: median 391.292 p95 772.143 p99 780.513 us
+cached batch 4096: median 1407.665 p95 1427.366 p99 1435.556 us
+build volume: median 8209.242 p95 8289.612 p99 8310.283 us
+rolling update: median 4993.030 p95 5027.770 p99 5040.220 us

@@ -34,16 +34,17 @@ fn main() -> naval_sdk::Result<()> {
     assert!(adapter.sample(probe, 1.).is_err());
     let mut sim = Simulation::new(Design::monohull().build(Resolution::LIVE)?, &adapter)?;
     let initial = sim.state.cg;
-    for _ in 0..30 {
-        let start = sim.state.seconds;
-        let field = model.volume_interval(start, start + 0.05, &levels).unwrap();
+    let mut stream = model.volume_stream(0., 0.05, &levels).unwrap();
+    for _ in 0..150 {
+        let end = stream.times()[1];
+        if sim.state.seconds > end {
+            stream.advance(end + 0.05).unwrap();
+        }
         let sea = OceanRef {
-            field: &field,
+            field: stream.interval(),
             wind,
         };
-        for _ in 0..5 {
-            sim.step(&sea, 0.01)?;
-        }
+        sim.step(&sea, 0.01)?;
     }
     assert!(sim.state.cg.is_finite() && sim.state.cg.distance(initial) > 1e-4);
     println!(

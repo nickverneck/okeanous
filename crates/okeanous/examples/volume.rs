@@ -159,4 +159,9 @@ fn main() {
     benchmark("build volume", |i| {
         black_box(sea.volume_frame(i as f64 / 30., &depths).unwrap());
     });
+    let mut stream = sea.volume_stream(0., 1. / 30., &depths).unwrap();
+    benchmark("rolling update", |i| {
+        stream.advance((i + 2) as f64 / 30.).unwrap();
+        black_box(stream.interval());
+    });
 }

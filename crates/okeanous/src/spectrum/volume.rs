@@ -222,16 +222,44 @@ impl Spectral {
     /// Precompute seven scalar fields per depth, per cascade. Depths in metres
     /// must begin at zero, end at the bed, and increase strictly.
     pub fn volume_frame(&self, t: f64, depths: &[f64]) -> Result<VolumeFrame, Error> {
+        let mut frame = self.empty_volume(t, depths)?;
+        for (i, plan) in self.plans.iter().enumerate() {
+            ColumnWork::new(plan, self.env, depths).fill(
+                plan,
+                t,
+                &mut frame.surface.tiles[i],
+                &mut frame.fields[i],
+            );
+        }
+        Ok(frame)
+    }
+    fn empty_volume(&self, t: f64, depths: &[f64]) -> Result<VolumeFrame, Error> {
         if depths.first() != Some(&0.)
             || depths.last() != Some(&self.env.depth)
             || depths.windows(2).any(|p| !p[1].is_finite() || p[1] <= p[0])
         {
             return Err(Error::Invalid);
         }
-        let surface = self.frame(t)?;
+        if !t.is_finite() {
+            return Err(Error::Invalid);
+        }
+        let mut surface = Frame {
+            t,
+            env: self.env,
+            tiles: Vec::new(),
+        };
         let mut fields = Vec::new();
         for plan in &self.plans {
-            fields.push(plan.column(self.env, t, depths)?);
+            let count = plan.band.n * plan.band.n;
+            let mut out = Vec::new();
+            out.try_reserve_exact(count.checked_mul(depths.len()).ok_or(Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+            let tile = Tile {
+                band: plan.band,
+                h: Vec::with_capacity(count),
+            };
+            surface.tiles.push(tile);
+            fields.push(out);
         }
         Ok(VolumeFrame {
             surface,
@@ -246,44 +274,147 @@ impl Spectral {
         end: f64,
         depths: &[f64],
     ) -> Result<VolumeInterval, Error> {
-        if !end.is_finite() || end <= start {
-            return Err(Error::Invalid);
-        }
-        Ok(VolumeInterval {
-            a: self.volume_frame(start, depths)?,
-            b: self.volume_frame(end, depths)?,
-        })
+        Ok(self.volume_stream(start, end, depths)?.interval)
     }
 }
 
-impl Plan {
-    fn column(&self, env: Environment, t: f64, depths: &[f64]) -> Result<Vec<Values>, Error> {
-        let n = self.band.n;
-        let count = n * n;
-        let mut out = Vec::new();
-        out.try_reserve_exact(count.checked_mul(depths.len()).ok_or(Error::Invalid)?)
-            .map_err(|_| Error::Invalid)?;
-        let mut scratch = vec![Complex64::default(); self.fft.get_inplace_scratch_len()];
-        let mut grids = [(); 4].map(|_| vec![Complex64::default(); count]);
-        let modes: Vec<_> = self
+/// Reusable rolling pair of frames for a continuously advancing solver.
+/// Precomputes all depth transfer factors and retains work buffers.
+pub struct VolumeStream<'a> {
+    model: &'a Spectral,
+    interval: VolumeInterval,
+    work: Vec<ColumnWork>,
+}
+impl Spectral {
+    /// Prepare both endpoints, then call VolumeStream::advance to reuse the
+    /// previous end frame. Each subsequent update requires just one new frame.
+    pub fn volume_stream(
+        &self,
+        start: f64,
+        end: f64,
+        depths: &[f64],
+    ) -> Result<VolumeStream<'_>, Error> {
+        if !end.is_finite() || end <= start {
+            return Err(Error::Invalid);
+        }
+        let mut interval = VolumeInterval {
+            a: self.empty_volume(start, depths)?,
+            b: self.empty_volume(end, depths)?,
+        };
+        let mut work = Vec::with_capacity(self.plans.len());
+        for (i, plan) in self.plans.iter().enumerate() {
+            let mut cache = ColumnWork::new(plan, self.env, depths);
+            for frame in [&mut interval.a, &mut interval.b] {
+                cache.fill(
+                    plan,
+                    frame.surface.t,
+                    &mut frame.surface.tiles[i],
+                    &mut frame.fields[i],
+                );
+            }
+            work.push(cache);
+        }
+        Ok(VolumeStream {
+            model: self,
+            interval,
+            work,
+        })
+    }
+}
+impl VolumeStream<'_> {
+    pub fn interval(&self) -> &VolumeInterval {
+        &self.interval
+    }
+    pub fn times(&self) -> [f64; 2] {
+        [self.interval.a.surface.t, self.interval.b.surface.t]
+    }
+    /// Slide the window from [a,b] to [b,end], without allocating new grids.
+    pub fn advance(&mut self, end: f64) -> Result<(), Error> {
+        if !end.is_finite() || end <= self.interval.b.surface.t {
+            return Err(Error::Invalid);
+        }
+        std::mem::swap(&mut self.interval.a, &mut self.interval.b);
+        let b = &mut self.interval.b;
+        b.surface.t = end;
+        for (i, plan) in self.model.plans.iter().enumerate() {
+            self.work[i].fill(plan, end, &mut b.surface.tiles[i], &mut b.fields[i]);
+        }
+        Ok(())
+    }
+}
+struct ColumnWork {
+    scratch: Vec<Complex64>,
+    grids: [Vec<Complex64>; 4],
+    modes: Vec<ColumnMode>,
+    factors: Vec<Vec<[f64; 3]>>,
+}
+struct ColumnMode {
+    index: usize,
+    mirror: usize,
+    dir: DVec2,
+    omega: f64,
+    phase: Complex64,
+}
+impl ColumnWork {
+    fn new(plan: &Plan, env: Environment, depths: &[f64]) -> Self {
+        let n = plan.band.n;
+        let modes = plan
             .bins
             .iter()
             .map(|b| {
                 let i = b.index;
-                let opposite = ((n - i / n) % n) * n + (n - i % n) % n;
                 let k = b.wavevector.length();
-                let omega = env.dispersion(k).0;
-                let h =
-                    Complex64::from_polar(0.5 * (2. * b.variance).sqrt(), b.phase - b.omega * t);
-                (i, opposite, k, b.wavevector / k, omega, h)
+                ColumnMode {
+                    index: i,
+                    mirror: ((n - i / n) % n) * n + (n - i % n) % n,
+                    dir: b.wavevector / k,
+                    omega: env.dispersion(k).0,
+                    phase: Complex64::default(),
+                }
             })
             .collect();
-        for &depth in depths {
-            for grid in &mut grids {
+        let factors = depths
+            .iter()
+            .map(|&depth| {
+                plan.bins
+                    .iter()
+                    .map(|b| transfers(b.wavevector.length(), env.depth, depth))
+                    .collect()
+            })
+            .collect();
+        Self {
+            scratch: vec![Complex64::default(); plan.fft.get_inplace_scratch_len()],
+            grids: [(); 4].map(|_| vec![Complex64::default(); n * n]),
+            modes,
+            factors,
+        }
+    }
+
+    fn fill(&mut self, plan: &Plan, t: f64, tile: &mut Tile, out: &mut Vec<Values>) {
+        let grids = &mut self.grids;
+        grids[0].fill(Complex64::default());
+        for (m, b) in self.modes.iter_mut().zip(&plan.bins) {
+            let h = Complex64::from_polar((2. * b.variance).sqrt(), b.phase - b.omega * t);
+            grids[0][m.index] = h;
+            m.phase = h * 0.5;
+        }
+        plan.inverse_complex(&mut grids[0], &mut self.scratch);
+        tile.h.clear();
+        tile.h.extend(grids[0].iter().map(|z| z.re));
+        let count = tile.h.len();
+        out.clear();
+        for layer in &self.factors {
+            for grid in grids.iter_mut() {
                 grid.fill(Complex64::default());
             }
-            for &(i, j, k, d, w, h) in &modes {
-                let [u, y, r] = transfers(k, env.depth, depth);
+            for (mode, &[u, y, r]) in self.modes.iter().zip(layer) {
+                let ColumnMode {
+                    index: i,
+                    mirror: j,
+                    dir: d,
+                    omega: w,
+                    phase: h,
+                } = *mode;
                 let phase = Complex64::new(h.im, -h.re);
                 let vx = h * (w * u * d.x);
                 let vz = h * (w * u * d.y);
@@ -299,15 +430,14 @@ impl Plan {
                     grid[j] += Complex64::new(a.re + b.im, -a.im + b.re);
                 }
             }
-            for grid in &mut grids {
-                self.inverse_complex(grid, &mut scratch);
+            for grid in grids.iter_mut() {
+                plan.inverse_complex(grid, &mut self.scratch);
             }
             out.extend((0..count).map(|i| {
                 let [a, b, c, d] = grids.each_ref().map(|g| g[i]);
                 [a.re, a.im, b.re, b.im, c.re, c.im, d.re]
             }));
         }
-        Ok(out)
     }
 }
 
@@ -383,6 +513,12 @@ impl OceanField for VolumeInterval {
             return Err(Error::Invalid);
         }
         let f = self.fraction(t)?;
+        if t == self.a.surface.t {
+            return self.a.surface(p, t);
+        }
+        if t == self.b.surface.t {
+            return self.b.surface(p, t);
+        }
         let a = &self.a.surface;
         Ok(a.at(p, a.values(p).lerp(self.b.surface.values(p), f)))
     }
@@ -392,6 +528,12 @@ impl OceanField for VolumeInterval {
         }
         let xz = DVec2::new(p.x, p.z);
         let f = self.fraction(t)?;
+        if t == self.a.surface.t {
+            return self.a.sample(p, t);
+        }
+        if t == self.b.surface.t {
+            return self.b.sample(p, t);
+        }
         water_sample(self.environment(), p, self.surface(xz, t)?, |d| {
             lerp(self.a.values(xz, d), self.b.values(xz, d), f)
         })

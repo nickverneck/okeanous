@@ -234,3 +234,39 @@ fn vertical_and_temporal_interpolation_converge() {
         }
     }
 }
+
+#[test]
+fn streaming_matches_independent_frames_without_accumulated_phase_error() {
+    let sea = Spectral::new(
+        Environment::default(),
+        &[
+            Band {
+                n: 32,
+                ..Default::default()
+            },
+            Band {
+                n: 64,
+                length: 256.,
+                seed: 17,
+                ..Default::default()
+            },
+        ],
+    )
+    .unwrap();
+    let depths = [0., 1., 5., 100.];
+    let mut stream = sea.volume_stream(0., 0.1, &depths).unwrap();
+    let q = DVec3::new(-2.5, -3., 0.7);
+    for t in [0.2, 1., 1234.] {
+        let previous = stream.times()[1];
+        let old = stream.interval().sample(q, previous).unwrap();
+        stream.advance(t).unwrap();
+        assert_eq!(stream.times(), [previous, t]);
+        compare(old, stream.interval().sample(q, previous).unwrap());
+        compare(
+            sea.volume_frame(t, &depths).unwrap().sample(q, t).unwrap(),
+            stream.interval().sample(q, t).unwrap(),
+        );
+        assert!(stream.advance(t).is_err());
+        assert_eq!(stream.times(), [previous, t]);
+    }
+}

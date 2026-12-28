@@ -4,7 +4,7 @@ use super::*;
 use rustfft::{Fft, FftPlanner, num_complex::Complex64};
 use std::sync::Arc;
 mod volume;
-pub use volume::{VolumeFrame, VolumeInterval};
+pub use volume::{VolumeFrame, VolumeInterval, VolumeStream};
 
 /// Spectral shape. All variants normalize to the band's target variance.
 #[derive(Clone, Copy, Debug, PartialEq)]
