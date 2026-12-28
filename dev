@@ -59,10 +59,13 @@ cfd|foam)
 buoy) cargo run --locked --quiet --release -p okeanous --features spectrum --example buoy_comparison;;
 tank) cargo run --locked --quiet --release -p okeanous --features coastal --example numerical_wave_tank -- "${2:-validation/tank/vof.csv}";;
 naval-check) cargo run --locked --release --manifest-path validation/naval/Cargo.toml --target-dir target/naval;;
+datasets) python3 scripts/engine_data.py "${2:?provide a new output directory}";;
+tank-study) scripts/tank-study "${2:?provide a new output directory}";;
+engine-test) cargo test --locked --release --workspace --all-features;;
 wake) cargo run --locked --quiet --release -p okeanous --features coastal --example wake;;
 volume) shift; cargo run --locked --quiet --release -p okeanous --features spectrum --example volume -- "$@";;
 gpu-volume) cargo run --locked --release -p okeanous-gpu --example gpu_volume;;
 gpu) cargo run --locked --release -p okeanous-gpu --example gpu_fft;;
 validate) cargo test --workspace --locked --all-features;;
-*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | volume [bench|csv|tank gauge.csv] | tank [vof.csv] | gpu | gpu-volume | wake | naval-check | foam | cfd CASE [half-step|fine] | validate';;
+*) echo './dev native | web | package | serve | lan | smoke | xr | benchmark | bench-native | parity | cpu | csv | lab-test | buoy | volume [bench|csv|tank gauge.csv] | tank [vof.csv] | gpu | gpu-volume | wake | datasets DIR | tank-study DIR | engine-test | naval-check | foam | cfd CASE [half-step|fine] | validate';;
 esac

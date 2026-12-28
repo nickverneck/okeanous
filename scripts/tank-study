@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run independent timestep and grid comparisons in fresh serial cases.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:?provide a new output directory}
+mkdir "$out"
+./dev cfd "$out/base"
+./dev cfd "$out/half" half-step
+./dev cfd "$out/fine" fine
+for mesh in base half fine; do
+    ./dev volume tank "$out/$mesh/gauge.csv" > "$out/volume-$mesh.csv"
+done
+python3 validation/tank/refinement.py "$out/base" "$out/half" "$out/fine" > "$out/refinement.csv"
+cat "$out/refinement.csv"
