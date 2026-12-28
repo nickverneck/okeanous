@@ -32,3 +32,7 @@ required-features=["coastal"]
 [[example]]
 name="buoy_comparison"
 required-features=["spectrum"]
+
+[[example]]
+name="volume"
+required-features=["spectrum"]
