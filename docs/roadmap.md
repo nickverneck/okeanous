@@ -1,7 +1,12 @@
-# Next milestones
+# Engine priorities
 
-1. Measure sustained physical Steam Frame frame times with and without water, then with added markers. Repeat on Quest 3. Preserve reports privately and compare thermal drift, resolution, tracking, CPU and GPU before changing defaults.
-2. Compare the CPU snapshot upload path with shared spectral textures and filtered normal maps. Prototype resident compute integration on a supported Bevy backend. Keep WebGL2 fallback and verify surface registration at large distances and asymmetric stereo projections.
-3. Refine the external wave tank separately in space and time. Investigate the horizontal velocity probe discrepancy. Add a driven inlet, absorption, reflection measurements and independent laboratory observations. Compare OpenCFD and Foundation cases.
-4. Extend coastal validation to measured run-up, breaking, oblique wave trains and moving bodies. Evaluate dispersive closures, adaptive domains and 3D local free surfaces against accuracy, coupling and boundary errors.
-5. Expand the observation archive across sites and held-out sea states. Add dataset provenance, forecasts and uncertainty estimates before testing optional learned surrogates.
+The current development build includes [spectral columns and moving loads](engine.md), GPU sampling, rolling CPU snapshots, a headless consumer check and [three external CFD comparisons](openfoam.md). No release has been published.
+
+1. **Resolve velocity discrepancies.** Repeat the standing tank over decreasing amplitudes at fixed grid and step. Compare first-harmonic phase, amplitude, higher harmonics and initial transients. Then test a driven inlet and absorbing boundary with several gauges.
+2. **Extend the environment.** Introduce spatially varying current profiles and time-integrated drift. Require continuity across transitions and preserve the uniform-current solution as a reference.
+3. **Validate local coupling.** Test wake and force convergence over multiple grid sizes, Froude numbers and kernel widths. Compare with measured wakes. Investigate a translating local domain with conservative boundaries before connecting the coastal and spectral fields.
+4. **Extend compute.** Compare resident grid layouts and device interpolation for dense queries. Profile synchronization and memory before adding new backends. Maintain the scalar CPU comparison.
+5. **Improve nearshore fidelity.** Evaluate higher-order reconstructions and dispersive closures on run-up, oblique-wave and shoaling cases. Reserve overturning and turbulence claims for validated free-surface solvers.
+6. **Build independent datasets.** Expand the observational archive with separate calibration and validation sea states, directional information and uncertainty. Keep surrogate modeling optional.
+
+Headset and presentation tests remain a separate [integration track](xr-integration.md).

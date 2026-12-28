@@ -34,6 +34,10 @@ References include [Stewart's ocean-wave spectra](https://geo.libretexts.org/Boo
 
 A choppy frame computes two extra inverse transforms per band with coefficients multiplied by iλk/|k|. Before exposing the forward map X = q + D(q), bound the displacement derivative using the largest adjacent differences along each grid axis. Sum the per-band Frobenius bounds and reject values ≥ 0.95. World queries invert with Newton iteration and a contraction fallback across derivative discontinuities. Slopes use the inverse transpose of the horizontal Jacobian. Parametric mesh points use the forward map directly. The lab falls back to a vertical surface when the chosen strength cannot be certified. The Hs normalization applies to the undisturbed Fourier coordinates.
 
+## Fluid columns
+
+The [engine guide](engine.md) covers direct spectral sampling, depth layers, rolling interpolation, counter-propagating regular modes and GPU batches. These use the same spectrum and phases as the vertical surface. `frame` and `choppy_frame` remain lightweight surface-only calls.
+
 ## Compute
 
-The separate `okeanous-gpu` package uses persistent buffers and two WGSL passes per band. Check the downlevel compute flag, call `GpuBand::new`, then encode once and submit before the next clock update. The returned storage buffer contains row-major f32 elevation offsets. Stockham or library comparisons, normal generation and integration with a Bevy render graph remain open. Only the benchmark reads back to the CPU. Absolute f32 time eventually loses phase precision. The GPU comparison covers short times only.
+The separate `okeanous-gpu` package uses persistent buffers and two WGSL passes per band. Check the downlevel compute flag, call `GpuBand::new`, then encode once and submit before the next clock update. The returned storage buffer contains row-major f32 elevation offsets. For resident cascades, surface normals and subsurface queries, use `GpuVolume` and `GpuProbes`. Direct Bevy render-graph integration remains open. Only the benchmark reads back to the CPU. Absolute f32 time eventually loses phase precision. The GPU comparison covers short times only.

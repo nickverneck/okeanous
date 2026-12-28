@@ -42,3 +42,17 @@ Use environment variables such as `OCEAN_CELLS=144 OCEAN_PRESET=2 ./dev native`.
 | baseline | 1 removes the renderer including sky, retaining CPU marker sampling |
 
 Quality presets minimal, vr, balanced, desktop, high and research select 80, 144, 208, 256, 384 and 512 cells per side. Browser and native FFT default to 144. Native analytical defaults to 256. These are rendering settings with no implied accuracy rating. Use `OCEAN_CAPTURE=/tmp/sea.png OCEAN_BENCH=1 ./dev native` for a screenshot and automatic exit.
+
+## Headless batch work
+
+```sh
+./dev engine-test
+./dev volume bench
+./dev datasets target/research
+python3 validation/plot_engine.py target/research/column.csv target/research/wake.csv target/research/fields.png
+./dev gpu-volume
+./dev naval-check
+./dev tank-study target/mesh-study
+```
+
+The first command runs release workspace tests with all features. The next two exercise the CPU backend and write research data. Plotting requires NumPy and Matplotlib. The last three commands independently exercise a compute adapter, a sibling Naval SDK and OpenCFD v2512. Use fresh directories. For a single CSV, redirect `./dev volume csv` or `./dev wake`. The [engine guide](engine.md) explains units, query semantics and model limits.

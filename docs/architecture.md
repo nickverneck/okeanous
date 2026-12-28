@@ -3,7 +3,7 @@
 The dependency direction is Ocean Lab → okeanous-bevy → okeanous. The workspace holds four packages. All three libraries can be consumed separately. The app also depends directly on the physical models and on the browser adapter for WASM.
 
 - **okeanous** stores SI data, analytical modes, the forward and inverse maps, pressure traction and an object-safe `OceanField: Send + Sync`. The default CPU backend uses f64 glam vectors. No global clocks, adapters, file access or random initialization are required for queries.
-- **spectrum** adds rustfft behind a feature. A reusable plan produces immutable periodic snapshots. A caller can parallelize independent times or regions. FFT evaluation is separate from spatial lookup.
+- **spectrum** adds rustfft behind a feature. A reusable plan produces surface or volumetric snapshots. A rolling stream retains the last endpoint, FFT scratch and depth factors. See the [field selection guide](engine.md). A caller can parallelize independent times or regions. FFT evaluation is separate from spatial lookup.
 - **interaction** provides harmonic tides, a stretched Airy column and pressure and volume quadrature. **coastal** enables a depth-averaged solver with moving wet boundaries and a separate regular-wave transect.
 - **okeanous-gpu** takes a spectral plan and caller-owned wgpu device. Compute is isolated from the Bevy adapter and the WebGL2 browser path.
 - **openfoam** adds native standard-library file and process APIs only when requested. Browser builds exclude the module.

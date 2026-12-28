@@ -57,3 +57,17 @@ Reproduce the last row with `OCEAN_BENCH=1 OCEAN_CHOP=0.4 OCEAN_CELLS=80 OCEAN_C
 `./dev gpu` validates one compute band on the RTX 3080. [Host submit and wait times](../benchmarks/desktop/gpu.txt) had medians of 107–135 μs for 64² through 512². Every grid point at t = 13.625 s agreed with the f64 transform within 1.914 × 10⁻⁶ m (acceptance 3 × 10⁻⁵ m). This includes queue synchronization and excludes validation readback and rendering. Output, scratch and spectrum buffers occupy 28 N² bytes plus a 16-byte clock, excluding driver overhead. The GPU transform is independent of WebGL2.
 
 The [one-minute IWER run](../benchmarks/desktop/load128/timings.json) with [128 additional markers](../benchmarks/desktop/load128/metrics.json) at 3456 × 1728 recorded 3,592 callback intervals, median 16.7 ms, p95 18.6 ms, p99 20.5 ms and maximum 155.6 ms including startup. The capture reported 12 WebGL draws. Average callback CPU time through capture was 4.24 ms. This desktop emulator run gives no physical headset frame budget. See [reproduction and headset procedure](xr-integration.md).
+
+## Volumetric engine · 2026-12-28
+
+Release builds on the same host. Two 64² cascades with 3142 bins, nine depth levels and current (0.35, −0.1) m/s. Each run uses 10 warm-ups and 100 timed iterations. All numbers below are microseconds per operation.
+
+| Operation | Median | p95 | p99 |
+|---|---:|---:|---:|
+| CPU direct sum, one probe | 391.3 | 772.1 | 780.5 |
+| CPU cached batch of 4096 | 1407.7 | 1427.4 | 1435.6 |
+| CPU fresh column | 8209.2 | 8289.6 | 8310.3 |
+| CPU rolling update | 4993.0 | 5027.8 | 5040.2 |
+| GPU column and 4096 queries | 151.4 | 316.6 | 423.4 |
+
+[CPU benchmark](../benchmarks/desktop/volume.txt) uses `./dev volume bench`. The steady-state stream reuses the prior endpoint, precomputed depth factors and work buffers. The cached batch excludes grid creation. [GPU benchmark](../benchmarks/desktop/gpu-volume.txt) uses `./dev gpu-volume` on an RTX 3080. It includes encoding, queue submission and waiting for the full device workload. Positions were already uploaded. The benchmark reads results back only for parity checks. The two paths have different precision and probe distributions. These are component measurements on one host, with no rendering or thermal budget implied.

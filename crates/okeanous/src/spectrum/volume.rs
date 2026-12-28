@@ -288,6 +288,18 @@ pub struct VolumeStream<'a> {
 impl Spectral {
     /// Prepare both endpoints, then call VolumeStream::advance to reuse the
     /// previous end frame. Each subsequent update requires just one new frame.
+    ///
+    /// ```
+    /// use okeanous::{DVec3, Environment, OceanField, spectrum::{Band, Spectral}};
+    /// let sea = Spectral::new(Environment::default(), &[Band::default()])?;
+    /// let mut cache = sea.volume_stream(0., 0.05, &[0., 0.5, 1., 2., 4., 10., 30., 100.])?;
+    /// let point = DVec3::new(2., -1., 4.);
+    /// let s = cache.interval().sample(point, 0.025)?;
+    /// assert!(s.wet && s.gauge_pa.is_some() && s.fluid_acceleration.is_some());
+    /// cache.advance(0.1)?;
+    /// assert_eq!(cache.times(), [0.05, 0.1]);
+    /// # Ok::<(), okeanous::Error>(())
+    /// ```
     pub fn volume_stream(
         &self,
         start: f64,
@@ -328,7 +340,7 @@ impl VolumeStream<'_> {
     pub fn times(&self) -> [f64; 2] {
         [self.interval.a.surface.t, self.interval.b.surface.t]
     }
-    /// Slide the window from [a,b] to [b,end], without allocating new grids.
+    /// Slide the window from `[a,b]` to `[b,end]`, without allocating new grids.
     pub fn advance(&mut self, end: f64) -> Result<(), Error> {
         if !end.is_finite() || end <= self.interval.b.surface.t {
             return Err(Error::Invalid);

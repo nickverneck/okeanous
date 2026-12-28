@@ -1,10 +1,22 @@
 # Okeanous
 
-A Rust 2024 SDK for querying and rendering the same moving sea. Use the core in a headless worker, add the Bevy renderer for visualization, or run Ocean Lab and Ocean XR. Early development. The developer reported the analytical build working on Steam Frame. Sustained 72 Hz, GPU headroom and the expanded build still require device measurements.
+A Rust 2024 SDK for headless ocean simulation, fluid queries and visualization. The core runs independently of Bevy. [Engine guide](docs/engine.md) · [Numerical checks](docs/validation.md) · [Performance](docs/performance.md)
 
-![Two views of the same Gerstner field in Chromium with IWER](benchmarks/iwer/eyes.png)
+![Wave pressure and two interacting wakes](validation/engine.png)
 
-## Run it
+## Run the engine
+
+```sh
+./dev engine-test
+./dev volume bench
+./dev datasets target/first-run
+```
+
+The spectral field provides finite-depth orbital velocity, fluid acceleration, wave pressure and gauge pressure. Choose a direct sum for sparse reference probes or rolling FFT layers for repeated batches. The separate coastal solver evolves wakes under moving pressure loads. Both expose `OceanField`. The output directory contains two CSV datasets and a manifest. Use a fresh name for each run.
+
+Optional checks include `./dev gpu-volume` on a compute adapter, `./dev naval-check` with a sibling Naval SDK, and `./dev tank-study target/tanks` with [OpenFOAM](docs/openfoam.md). See [API changes](docs/engine.md#api-compatibility) when upgrading callers.
+
+## Run the visualization examples
 
 The workspace pins stable Rust 1.100.1. Native Linux builds require X11, graphics drivers and a working Vulkan adapter for the tested path. Run from the repository root.
 

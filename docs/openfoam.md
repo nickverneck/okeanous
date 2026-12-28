@@ -44,3 +44,15 @@ Separately test [Foundation 14](https://openfoam.org/release/14/) with foamRun a
 ## Licensing
 
 Keep GPL programs external, exchange files, and retain upstream notices. No OpenFOAM program or case source is bundled. Distribution of GPL binaries or modifications requires checking the applicable license and corresponding-source obligations. Reassess combined distribution or linking before shipping. See [GPLv3 sections 5–6](https://www.gnu.org/licenses/gpl-3.0.html). The Rust wrapper is not a reimplementation of the solver.
+
+## Grid and time sensitivity · 2026-12-28
+
+Run `./dev tank-study target/mesh-study` with a fresh directory. This executes three complete serial cases, extracts pressure and velocity and compares the spectral solver at every gauge timestamp. Two 0.025 m travelling components with opposite wavevectors and equal initial crest phases reproduce the 0.05 m standing mode. The FFT uses 8² points on a 16 m period, 17 evenly spaced vertical levels and a probe on an XZ grid knot. The direct solver evaluates the same modes at the stretched probe depth. The [earlier comparison](../validation/tank/errors.csv) uses unstretched Airy theory.
+
+| Case | Steps | FFT vs p_rgh RMS (Pa) | East RMS (mm/s) | Up RMS (mm/s) |
+|---|---:|---:|---:|---:|
+| [80 × 30](../validation/tank/volume-base.csv) | 1640 | 4.044 | 5.683 | 0.883 |
+| [80 × 30 at half step](../validation/tank/volume-half.csv) | 3280 | 3.997 | 5.688 | 0.884 |
+| [160 × 60](../validation/tank/volume-fine.csv) | 3280 | 2.359 | 5.983 | 0.327 |
+
+The fine-grid maximum discrepancy between cached and direct spectral pressure was 0.02473 Pa. The larger differences from CFD include approximations in both models. A [separate probe check](../validation/tank/refinement.csv) compares cell values with bilinear interpolation of four neighbouring centres at the same 40 saved times against unstretched Airy theory. At 3280 steps, interpolated horizontal RMS rose from 6.113 to 6.273 mm/s with grid refinement. Neither time refinement nor centring the probe eliminated that discrepancy. An amplitude sweep and separate harmonic analysis are needed before attributing it to nonlinear flow, initialization or numerical bias.
