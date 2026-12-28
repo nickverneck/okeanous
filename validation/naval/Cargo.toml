@@ -1,0 +1,13 @@
+[workspace]
+
+[package]
+name = "okeanous-naval-check"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+naval-sdk = {path="../../../naval-sdk"}
+naval-okeanous = {path="../../../naval-sdk/integrations/naval-okeanous"}
+okeanous = {path="../../crates/okeanous",features=["spectrum"]}
