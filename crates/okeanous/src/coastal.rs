@@ -78,6 +78,7 @@ pub struct Coastal {
     cells: Vec<Column>,
     next: Vec<Column>,
     t: f64,
+    breaking: Option<BreakingState>,
 }
 impl Coastal {
     /// The initializer receives the world-space centre of each control volume.
@@ -110,6 +111,7 @@ impl Coastal {
             next: cells.clone(),
             cells,
             t: 0.,
+            breaking: None,
         })
     }
     pub fn grid(&self) -> Grid {
@@ -273,6 +275,9 @@ impl Coastal {
                 c.depth = c.depth.max(0.);
             }
         }
+        if let Some(state) = &mut self.breaking {
+            state.mix(&self.cells, &mut self.next, self.grid, self.env, dt);
+        }
         std::mem::swap(&mut self.next, &mut self.cells);
         Ok(())
     }
@@ -389,3 +394,7 @@ pub use transect::{RayPoint, Transect};
 
 mod wake;
 pub use wake::{Exchange, MovingLoad};
+
+mod breaking;
+use breaking::BreakingState;
+pub use breaking::{BreakerReport, Breaking};
