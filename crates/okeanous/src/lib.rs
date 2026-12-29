@@ -80,7 +80,7 @@ pub struct Sample {
     /// Gauge pressure in Pa. Unavailable outside water or without a pressure model.
     pub gauge_pa: Option<f64>,
     pub fluid_velocity: Option<DVec3>,
-    /// Linearized material acceleration of water (m/s²), distinct from surface motion.
+    /// Model-specific material acceleration of water (m/s²), distinct from surface motion.
     pub fluid_acceleration: Option<DVec3>,
     /// Wave-induced pressure relative to the mean hydrostatic column (Pa).
     pub wave_pressure_pa: Option<f64>,
@@ -280,3 +280,6 @@ pub mod openfoam;
 #[cfg(feature = "coastal")]
 pub mod coastal;
 pub mod interaction;
+
+mod stokes;
+pub use stokes::Stokes2;
