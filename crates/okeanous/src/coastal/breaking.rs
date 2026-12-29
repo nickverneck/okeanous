@@ -8,6 +8,8 @@ pub struct Breaking {
     pub onset: f64,
     pub release: f64,
     pub mixing: f64,
+    /// Exponential averaging time for the rise rate (s). Zero uses one substep.
+    pub filter_s: f64,
 }
 
 impl Default for Breaking {
@@ -16,6 +18,7 @@ impl Default for Breaking {
             onset: 0.65,
             release: 0.15,
             mixing: 1.2,
+            filter_s: 0.,
         }
     }
 }
@@ -34,6 +37,7 @@ pub struct BreakerReport {
 pub(super) struct BreakingState {
     config: Breaking,
     viscosity: Vec<f64>,
+    rates: Vec<f64>,
     totals: BreakerReport,
 }
 
@@ -46,12 +50,15 @@ impl Coastal {
                 || !(0. < c.release && c.release < c.onset)
                 || !c.mixing.powi(2).is_finite()
                 || c.mixing <= 0.
+                || !c.filter_s.is_finite()
+                || c.filter_s < 0.
             {
                 return Err(Error::Invalid);
             }
             Some(BreakingState {
                 config: c,
                 viscosity: vec![0.; self.cells.len()],
+                rates: vec![0.; self.cells.len()],
                 totals: BreakerReport::default(),
             })
         } else {
@@ -81,12 +88,27 @@ impl BreakingState {
     ) {
         self.totals.active = 0;
         let cfg = self.config;
-        for ((a, b), nu) in old.iter().zip(&*cells).zip(&mut self.viscosity) {
+        let weight = if cfg.filter_s > 0. {
+            -(-dt / cfg.filter_s).exp_m1()
+        } else {
+            1.
+        };
+        for (((a, b), nu), rate) in old
+            .iter()
+            .zip(&*cells)
+            .zip(&mut self.viscosity)
+            .zip(&mut self.rates)
+        {
             let was_active = *nu > 0.;
             let threshold = if was_active { cfg.release } else { cfg.onset };
-            let rise = (b.depth - a.depth) / dt;
-            if a.depth > DRY && b.depth > DRY && rise >= threshold * (env.gravity * a.depth).sqrt()
-            {
+            if a.depth <= DRY || b.depth <= DRY {
+                *nu = 0.;
+                *rate = 0.;
+                continue;
+            }
+            *rate = (1. - weight) * *rate + weight * ((b.depth - a.depth) / dt);
+            let rise = *rate;
+            if rise >= threshold * (env.gravity * a.depth).sqrt() {
                 *nu = cfg.mixing.powi(2) * b.depth * rise;
                 self.totals.active += 1;
                 self.totals.activations += u64::from(!was_active);

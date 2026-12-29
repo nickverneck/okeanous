@@ -30,6 +30,12 @@ impl Column {
             DVec2::ZERO
         }
     }
+    // Mechanical energy per unit density and area relative to still water.
+    fn energy(self, env: Environment) -> f64 {
+        let above = self.bed - env.level;
+        let potential = (self.depth + above.min(0.)).powi(2) + 2. * self.depth * above.max(0.);
+        0.5 * (self.discharge.dot(self.velocity()) + env.gravity * potential)
+    }
     fn valid(self) -> bool {
         self.depth.is_finite()
             && self.bed.is_finite()
@@ -132,6 +138,11 @@ impl Coastal {
     }
     pub fn volume(&self) -> f64 {
         self.cells.iter().map(|c| c.depth).sum::<f64>() * self.grid.spacing.powi(2)
+    }
+    /// Depth-integrated kinetic and gravitational energy above the still lake (J).
+    pub fn mechanical_energy_j(&self) -> f64 {
+        self.cells.iter().map(|c| c.energy(self.env)).sum::<f64>()
+            * (self.env.density * self.grid.spacing.powi(2))
     }
     pub fn momentum(&self) -> DVec2 {
         self.cells.iter().map(|c| c.discharge).sum::<DVec2>()

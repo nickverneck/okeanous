@@ -44,21 +44,16 @@ fn mixing_accounts_for_loss_and_conserves_momentum() {
     );
     assert!(sea.breaker_report().is_none());
     sea.set_breaking(Some(Breaking::default())).unwrap();
-    let energy = |s: &Coastal| {
-        s.columns()
-            .iter()
-            .map(|c| c.velocity().dot(c.discharge))
-            .sum::<f64>()
-            * 0.5
-            * env.density
-            * grid.spacing.powi(2)
-    };
     assert_eq!(baseline.advance(0.008).unwrap(), 1);
     assert_eq!(sea.advance(0.008).unwrap(), 1);
     let report = sea.breaker_report().unwrap();
     assert_eq!(report.active, 30);
     assert!(report.dissipated_j > 0.);
-    assert!((energy(&baseline) - energy(&sea) - report.dissipated_j).abs() < 1e-10);
+    assert!(baseline.mechanical_energy_j() > sea.mechanical_energy_j());
+    assert!(
+        (baseline.mechanical_energy_j() - sea.mechanical_energy_j() - report.dissipated_j).abs()
+            < 1e-10
+    );
     let mut replay = sea.clone();
     for s in [&mut sea, &mut replay] {
         s.advance(1.).unwrap();
@@ -83,6 +78,7 @@ fn still_shore_does_not_trigger_breaking() {
     sea.set_breaking(Some(Breaking::default())).unwrap();
     sea.advance(1.).unwrap();
     assert_eq!(sea.breaker_report(), Some(BreakerReport::default()));
+    assert!(sea.mechanical_energy_j() < 1e-20);
 }
 
 // Smooth right-running simple wave before characteristics intersect.
@@ -171,6 +167,13 @@ mod coupled {
                 reflected += (c.elevation() - v).powi(2);
                 error += (c.elevation() - eta).powi(2);
                 reference += eta * eta;
+            }
+            let energy = sea.boundary_budget().unwrap().energy_j;
+            assert!(energy[0] + energy[1] > sea.mechanical_energy_j());
+            if outlet == Outlet::Wall {
+                assert_eq!(energy[1], 0.);
+            } else {
+                assert!(energy[1] < 0.);
             }
             let reflection = (reflected / incoming).sqrt();
             let nrmse = (error / reference).sqrt();
@@ -270,4 +273,23 @@ mod coupled {
         assert_eq!(sea.volume(), before);
         assert_eq!(sea.boundary_budget(), Some(initial));
     }
+}
+
+#[test]
+fn physical_rise_filter_rejects_a_brief_compression() {
+    let mut sea = Coastal::new(tank(40, 4., Edge::Wall), Environment::default(), |p| {
+        water(if p.x < 2. { 1.5 } else { 1. }, 0.)
+    })
+    .unwrap();
+    let mut raw = sea.clone();
+    raw.set_breaking(Some(Breaking::default())).unwrap();
+    sea.set_breaking(Some(Breaking {
+        filter_s: 0.12,
+        ..Default::default()
+    }))
+    .unwrap();
+    sea.advance(0.008).unwrap();
+    raw.advance(0.008).unwrap();
+    assert_eq!(sea.breaker_report().unwrap().active, 0);
+    assert_eq!(raw.breaker_report().unwrap().active, 1);
 }

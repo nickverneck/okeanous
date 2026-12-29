@@ -19,6 +19,8 @@ pub struct BoundaryBudget {
     pub volume_m3: [f64; 2],
     /// Net impulses into the grid including hydrostatic thrust at each X edge (N s).
     pub impulse_ns: [DVec2; 2],
+    /// Estimated mechanical energy entering through each X edge (J).
+    pub energy_j: [f64; 2],
 }
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ pub(super) struct Inlet {
     start: f64,
     ramp: f64,
     budget: BoundaryBudget,
+    energy_flux: [f64; 2],
     open: bool,
     pub(super) faces: Vec<[Flux; 2]>,
 }
@@ -114,6 +117,7 @@ impl Coastal {
             start: self.t,
             ramp: ramp_s,
             budget,
+            energy_flux: [0.; 2],
             open,
             faces: vec![[Flux::default(); 2]; nz],
         });
@@ -155,6 +159,19 @@ fn characteristic(c: Column, h: f64, u: DVec2, sign: f64, g: f64) -> Result<Colu
     Ok(state)
 }
 
+// Rusanov numerical entropy flux at a boundary with equal bed on both sides.
+fn power(a: Column, b: Column, e: Environment) -> f64 {
+    let physical = |c: Column| {
+        let v = c.velocity();
+        let flux =
+            c.discharge.x * (0.5 * v.length_squared() + e.gravity * (c.elevation() - e.level));
+        (flux, v.x.abs() + (e.gravity * c.depth).sqrt())
+    };
+    let (fa, sa) = physical(a);
+    let (fb, sb) = physical(b);
+    0.5 * (fa + fb - sa.max(sb) * (b.energy(e) - a.energy(e)))
+}
+
 impl Inlet {
     pub(super) fn prepare(
         &mut self,
@@ -170,6 +187,7 @@ impl Inlet {
         } else {
             1.
         };
+        self.energy_flux = [0.; 2];
         let mut speed = 0_f64;
         let mut include = |c: Column| {
             speed = speed.max(c.velocity().abs().max_element() + (env.gravity * c.depth).sqrt());
@@ -199,6 +217,8 @@ impl Inlet {
             };
             include(left);
             include(right);
+            self.energy_flux[0] += power(left, row[0], env);
+            self.energy_flux[1] -= power(c, right, env);
             self.faces[z] = [
                 face(left, row[0], DVec2::X, env.gravity),
                 face(c, right, DVec2::X, env.gravity),
@@ -208,6 +228,9 @@ impl Inlet {
     }
 
     pub(super) fn record(&mut self, area_time: f64, density: f64) {
+        for (energy, flux) in self.budget.energy_j.iter_mut().zip(self.energy_flux) {
+            *energy += area_time * density * flux;
+        }
         for [l, r] in &self.faces {
             self.budget.volume_m3[0] += area_time * l.volume;
             self.budget.volume_m3[1] -= area_time * r.volume;
