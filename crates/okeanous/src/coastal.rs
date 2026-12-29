@@ -79,6 +79,8 @@ pub struct Coastal {
     next: Vec<Column>,
     t: f64,
     breaking: Option<BreakingState>,
+    #[cfg(feature = "spectrum")]
+    inlet: Option<inlet::Inlet>,
 }
 impl Coastal {
     /// The initializer receives the world-space centre of each control volume.
@@ -112,6 +114,8 @@ impl Coastal {
             cells,
             t: 0.,
             breaking: None,
+            #[cfg(feature = "spectrum")]
+            inlet: None,
         })
     }
     pub fn grid(&self) -> Grid {
@@ -221,6 +225,10 @@ impl Coastal {
                 speed = speed
                     .max(c.velocity().abs().max_element() + (self.env.gravity * c.depth).sqrt());
             }
+            #[cfg(feature = "spectrum")]
+            if let Some(inlet) = &mut self.inlet {
+                speed = speed.max(inlet.prepare(&self.cells, self.grid, self.env, self.t)?);
+            }
             let dx = self.grid.spacing;
             let dt = (end - self.t)
                 .min(0.4 * dx / speed)
@@ -238,6 +246,20 @@ impl Coastal {
         }
         Ok(Exchange { steps, reactions })
     }
+    fn boundary_face(&self, i: usize, n: DVec2, low: bool) -> Flux {
+        #[cfg(feature = "spectrum")]
+        if n == DVec2::X
+            && let Some(inlet) = &self.inlet
+        {
+            return inlet.faces[i / self.grid.size[0]][usize::from(!low)];
+        }
+        let a = self.cells[i];
+        if low {
+            face(a.reflected(n), a, n, self.env.gravity)
+        } else {
+            face(a, a.reflected(n), n, self.env.gravity)
+        }
+    }
     fn step(&mut self, dt: f64) -> Result<(), Error> {
         self.next.copy_from_slice(&self.cells);
         let [nx, nz] = self.grid.size;
@@ -247,7 +269,8 @@ impl Coastal {
             for (i, &a) in self.cells.iter().enumerate() {
                 let k = i / stride % len;
                 if k == 0 && self.grid.edges[axis] == Edge::Wall {
-                    let f = face(a.reflected(n), a, n, g);
+                    let f = self.boundary_face(i, n, true);
+                    self.next[i].depth += ratio * f.volume;
                     self.next[i].discharge += ratio * f.right;
                 }
                 let j = if k + 1 < len {
@@ -255,7 +278,8 @@ impl Coastal {
                 } else if self.grid.edges[axis] == Edge::Periodic {
                     i - (len - 1) * stride
                 } else {
-                    let f = face(a, a.reflected(n), n, g);
+                    let f = self.boundary_face(i, n, false);
+                    self.next[i].depth -= ratio * f.volume;
                     self.next[i].discharge -= ratio * f.left;
                     continue;
                 };
@@ -274,6 +298,10 @@ impl Coastal {
                 c.discharge = DVec2::ZERO;
                 c.depth = c.depth.max(0.);
             }
+        }
+        #[cfg(feature = "spectrum")]
+        if let Some(inlet) = &mut self.inlet {
+            inlet.record(self.grid.spacing * dt, self.env.density);
         }
         if let Some(state) = &mut self.breaking {
             state.mix(&self.cells, &mut self.next, self.grid, self.env, dt);
@@ -362,6 +390,7 @@ impl OceanField for Coastal {
     }
 }
 
+#[derive(Clone, Copy, Default)]
 struct Flux {
     volume: f64,
     left: DVec2,
@@ -398,3 +427,8 @@ pub use wake::{Exchange, MovingLoad};
 mod breaking;
 use breaking::BreakingState;
 pub use breaking::{BreakerReport, Breaking};
+
+#[cfg(feature = "spectrum")]
+mod inlet;
+#[cfg(feature = "spectrum")]
+pub use inlet::{BoundaryBudget, Outlet};

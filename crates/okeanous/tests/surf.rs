@@ -123,3 +123,151 @@ fn nonlinear_steepening_converges_to_characteristics() {
     assert!(errors.windows(2).all(|pair| pair[1] < 0.65 * pair[0]));
     assert!(errors[2] < 0.005);
 }
+
+#[cfg(feature = "spectrum")]
+mod coupled {
+    use super::*;
+    use okeanous::spectrum::Spectral;
+
+    fn env() -> Environment {
+        Environment {
+            depth: 1.,
+            ..Default::default()
+        }
+    }
+    fn wave() -> Wave {
+        Wave {
+            wavelength: 32.,
+            direction: DVec2::X,
+            amplitude: 0.001,
+            phase: 0.4,
+            chop: 0.,
+        }
+    }
+
+    #[test]
+    fn phase_and_reflection_at_interior_gauge() {
+        let ocean = Spectral::prescribed(env(), 16, 32., &[wave()]).unwrap();
+        let period = TAU / ocean.bins().next().unwrap().omega;
+        let grid = Grid {
+            origin: DVec2::new(-5., 0.),
+            ..tank(160, 16., Edge::Wall)
+        };
+        let p = grid.center(40, 0);
+        for outlet in [Outlet::Radiating, Outlet::Wall] {
+            let mut sea = Coastal::new(grid, env(), |_| water(1., 0.)).unwrap();
+            sea.connect_spectrum(&ocean, period, outlet).unwrap();
+            sea.advance(period * 2.).unwrap();
+            let mut incoming = 0.;
+            let mut reflected = 0.;
+            let mut error = 0.;
+            let mut reference = 0.;
+            for _ in 0..100 {
+                sea.advance(period * 0.01).unwrap();
+                let c = sea.column(p).unwrap();
+                let eta = ocean.surface(p, sea.seconds()).unwrap().position.y;
+                let v = c.velocity().x / env().gravity.sqrt();
+                incoming += (c.elevation() + v).powi(2);
+                reflected += (c.elevation() - v).powi(2);
+                error += (c.elevation() - eta).powi(2);
+                reference += eta * eta;
+            }
+            let reflection = (reflected / incoming).sqrt();
+            let nrmse = (error / reference).sqrt();
+            eprintln!("{outlet:?}: reflection {reflection:.6}, elevation relative RMS {nrmse:.6}");
+            match outlet {
+                Outlet::Wall => assert!(reflection > 0.85),
+                Outlet::Radiating => assert!(reflection < 0.005 && nrmse < 0.02),
+            }
+        }
+    }
+
+    #[test]
+    fn long_wave_selection_and_open_budget_with_moving_load() {
+        let grid = Grid {
+            size: [80, 16],
+            edges: [Edge::Wall, Edge::Periodic],
+            ..tank(80, 16., Edge::Wall)
+        };
+        let mut sea = Coastal::new(grid, env(), |_| water(1., 0.)).unwrap();
+        let waves = [
+            wave(),
+            Wave {
+                wavelength: 8.,
+                ..wave()
+            },
+            Wave {
+                direction: -DVec2::X,
+                ..wave()
+            },
+        ];
+        let ocean = Spectral::prescribed(env(), 16, 32., &waves).unwrap();
+        let before = sea.volume();
+        let selected = sea
+            .connect_spectrum(&ocean, 0.5, Outlet::Radiating)
+            .unwrap();
+        assert_eq!(selected.modes, 1);
+        assert!((selected.variance_fraction - 1. / 3.).abs() < 1e-14);
+        sea.set_breaking(Some(Breaking::default())).unwrap();
+        let load = MovingLoad {
+            center: DVec2::new(4., 1.),
+            velocity: DVec2::new(1., 0.3),
+            radius: 0.8,
+            peak_pa: 500.,
+        };
+        let reaction = sea.advance_loaded(2., &[load]).unwrap().reactions[0];
+        let totals = sea.disconnect_spectrum().unwrap();
+        let dv = totals.volume_m3.iter().sum::<f64>();
+        assert!(dv.abs() > 1e-5 && (sea.volume() - before - dv).abs() < 1e-10);
+        let momentum_error =
+            (sea.momentum() + reaction - totals.impulse_ns.iter().sum::<DVec2>()).length();
+        eprintln!(
+            "open volume residual {:.3e} m³, momentum residual {momentum_error:.3e} N s",
+            sea.volume() - before - dv
+        );
+        assert!(momentum_error < 1e-8);
+        assert!(sea.boundary_budget().is_none());
+        let closed = sea.volume();
+        sea.advance(0.1).unwrap();
+        assert!((sea.volume() - closed).abs() < 1e-10);
+    }
+
+    #[test]
+    fn invalid_boundaries_and_failed_substep_do_not_inject_water() {
+        let mut sea = Coastal::new(tank(40, 8., Edge::Wall), env(), |_| water(1., 0.)).unwrap();
+        let ocean = |e, w| Spectral::prescribed(e, 16, 32., &[w]).unwrap();
+        for bad in [
+            ocean(
+                env(),
+                Wave {
+                    wavelength: 8.,
+                    ..wave()
+                },
+            ),
+            ocean(
+                Environment {
+                    current: DVec2::X,
+                    ..env()
+                },
+                wave(),
+            ),
+            ocean(Environment { depth: 2., ..env() }, wave()),
+        ] {
+            assert!(sea.connect_spectrum(&bad, 0., Outlet::Wall).is_err());
+        }
+        let huge = ocean(
+            env(),
+            Wave {
+                amplitude: 2.,
+                phase: -TAU / 4.,
+                ..wave()
+            },
+        );
+        let initial = sea.connect_spectrum(&huge, 0., Outlet::Wall).unwrap();
+        let before = sea.volume();
+        assert_eq!(sea.advance(0.1), Err(Error::NoConvergence));
+        assert_eq!(sea.seconds(), 0.);
+        assert_eq!(sea.volume(), before);
+        assert_eq!(sea.boundary_budget(), Some(initial));
+    }
+}
