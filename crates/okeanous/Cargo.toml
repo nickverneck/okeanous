@@ -40,3 +40,7 @@ required-features=["spectrum"]
 [[example]]
 name="wake"
 required-features=["coastal"]
+
+[[example]]
+name="surf"
+required-features=["coastal","spectrum"]
