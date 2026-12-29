@@ -18,6 +18,8 @@ Enable `coastal`. Store thickness h, bed elevation b and discharge q = hu. The s
 
 The time step is bounded by 0.4 Δx / max(|u|∞ + √gh). Discharge below the 10⁻⁷ m wet cutoff is zeroed. Negative depth beyond 10⁻¹² m fails the step. Cell-centred samples require the exact current solver time. Dry cells report bed height with wet = false. The returned velocity is a horizontal depth average. Gradients across the wet front are approximate. Use `columns()` for whole-grid extraction. The prescribed bathymetry and initial discharge come from the initializer. This method diffuses short waves and captures bores without resolving vertical flow or overturning.
 
+For a driven low-X edge, outgoing characteristics, conservative breaker mixing and energy accounting see the [spectral coupling experiment](surf.md).
+
 ## Slowly varying coastal transect
 
 `coastal::Transect` propagates a regular wave in +X across parallel depth contours. For fixed intrinsic frequency solve dispersion by bisection at each station. Hold the alongshore wavenumber constant by Snell’s law. Integrate the positive shore-normal wavenumber by trapezoids. Interpolate height linearly and integrate the local linear wavenumber within each segment. The normal includes the height gradient.

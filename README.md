@@ -1,6 +1,6 @@
 # Okeanous
 
-A Rust 2024 SDK for headless ocean simulation, fluid queries and visualization. The core runs independently of Bevy. [Engine guide](docs/engine.md) · [Numerical checks](docs/validation.md) · [Performance](docs/performance.md)
+A Rust 2024 SDK for headless ocean simulation, fluid queries and visualization. The core runs independently of Bevy. [Engine guide](docs/engine.md) · [Coastal coupling](docs/surf.md) · [Numerical checks](docs/validation.md) · [Performance](docs/performance.md)
 
 ![Wave pressure and two interacting wakes](validation/engine.png)
 
@@ -10,9 +10,12 @@ A Rust 2024 SDK for headless ocean simulation, fluid queries and visualization. 
 ./dev engine-test
 ./dev volume bench
 ./dev datasets target/first-run
+./dev surf > target/surf.csv
 ```
 
-The spectral field provides finite-depth orbital velocity, fluid acceleration, wave pressure and gauge pressure. Choose a direct sum for sparse reference probes or rolling FFT layers for repeated batches. The separate coastal solver evolves wakes under moving pressure loads. Both expose `OceanField`. The output directory contains two CSV datasets and a manifest. Use a fresh name for each run.
+The spectral field provides finite-depth orbital velocity, fluid acceleration, wave pressure and gauge pressure. Choose a direct sum for sparse reference probes or rolling FFT layers for repeated batches. The coastal solver evolves wakes under moving pressure loads. Both expose `OceanField`. The datasets command writes two CSV files and a manifest to a fresh directory.
+
+Use [Stokes2](docs/wave-models.md#second-order-stokes-waves) for a weakly nonlinear regular wave. The [surf experiment](docs/surf.md) drives a local shallow-water grid from offshore spectral waves. It compares four beach resolutions with optional breaking and exports the 0.10 m grid. Breaking loss and shoreline position remain sensitive to grid spacing.
 
 Optional checks include `./dev gpu-volume` on a compute adapter, `./dev naval-check` with a sibling Naval SDK, and `./dev tank-study target/tanks` with [OpenFOAM](docs/openfoam.md). See [API changes](docs/engine.md#api-compatibility) when upgrading callers.
 

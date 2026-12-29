@@ -34,7 +34,7 @@ Tolerances reflect f64 rounding, cancellation in differencing, horizontal invers
 
 ## Engine checks · 2026-12-28
 
-Run `./dev engine-test` for all-feature release workspace tests. **29 passed** including two doctests. Strict workspace Clippy and rustdoc passed. The core compiled to wasm32-unknown-unknown with spectrum and coastal features. The GPU, adapter and OpenFOAM runs below require additional resources and were executed separately.
+Run `./dev engine-test` for all-feature release workspace tests. **39 passed** including two doctests. Strict workspace Clippy and rustdoc passed. The core compiled to wasm32-unknown-unknown with spectrum and coastal features. See [Stokes order checks](wave-models.md#order-check) and the [spectral inlet, reflection and beach refinement study](surf.md#validation-results). The GPU, adapter and OpenFOAM runs below require additional resources and were executed separately.
 
 - The periodic reference includes opposing waves and an oblique mode under current. At aligned nodes the spectral fields match the Airy column within 10⁻¹¹ m/s for velocity and 10⁻⁷ Pa for pressure. Finite differences along uniform drift test the material acceleration. Boundary tests include air, zero surface pressure, zero vertical motion at the bed, 5000 m depth and stale time rejection.
 - In the 4 m depth case, 4, 8 and 16 vertical intervals gave velocity RMS errors of 3.394, 0.757 and 0.191 mm/s over 80 points. At a fixed test point, halving the time interval from 0.16 to 0.08 to 0.04 s reduced midpoint velocity errors from 1.958 to 0.490 to 0.123 mm/s. These are interpolation errors relative to the direct sum.

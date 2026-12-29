@@ -1,6 +1,6 @@
 # Spectral columns and moving loads
 
-Okeanous has two independent headless models here. The spectral solver predicts orbital flow across a uniform-depth sea. The shallow-water solver evolves a finite grid under moving pressure loads. Choose one according to the physical problem. There is no implicit combination of their pressures or velocities.
+The spectral solver predicts orbital flow across a uniform-depth sea. The shallow-water solver evolves a finite grid under moving pressure loads. The [spectral inlet](surf.md) can drive the local grid using incoming long waves. Sample one solver at a time to avoid double counting wave motion. The standalone [Stokes2 field](wave-models.md#second-order-stokes-waves) provides weakly nonlinear regular waves without a grid.
 
 ![Model outputs with depth and two wakes after load removal](../validation/engine.png)
 
