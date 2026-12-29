@@ -236,6 +236,69 @@ mod coupled {
     }
 
     #[test]
+    fn seeded_directional_inlet_replays_and_respects_transverse_period() {
+        use okeanous::spectrum::{Band, Shape};
+        let grid = Grid {
+            size: [32, 64],
+            origin: DVec2::new(-8., -16.),
+            spacing: 0.5,
+            edges: [Edge::Wall, Edge::Periodic],
+        };
+        let ocean = Spectral::with_shape(
+            env(),
+            &[Band {
+                n: 16,
+                length: 32.,
+                hs: 0.08,
+                period: 6.,
+                toward: DVec2::new(1., 0.5),
+                seed: 19,
+                ..Default::default()
+            }],
+            Shape::Tma,
+        )
+        .unwrap();
+        let mut short = Coastal::new(
+            Grid {
+                size: [32, 63],
+                ..grid
+            },
+            env(),
+            |_| water(1., 0.),
+        )
+        .unwrap();
+        assert!(
+            short
+                .connect_spectrum(&ocean, 1., Outlet::Radiating)
+                .is_err()
+        );
+        let mut sea = Coastal::new(grid, env(), |_| water(1., 0.)).unwrap();
+        let stats = sea.connect_spectrum(&ocean, 1., Outlet::Radiating).unwrap();
+        assert!(stats.modes > 1 && stats.variance_fraction > 0. && stats.variance_fraction < 1.);
+        let before = sea.volume();
+        sea.advance(0.75).unwrap();
+        let mut replay = sea.clone();
+        for run in [&mut sea, &mut replay] {
+            run.advance(2.).unwrap();
+        }
+        let budget = sea.boundary_budget().unwrap();
+        assert_eq!(replay.boundary_budget(), Some(budget));
+        assert!(
+            sea.columns()
+                .iter()
+                .zip(replay.columns())
+                .all(|(a, b)| a.depth == b.depth && a.discharge == b.discharge)
+        );
+        assert!(sea.columns().iter().any(|c| c.velocity().y.abs() > 0.001));
+        assert!((sea.volume() - before - budget.volume_m3.iter().sum::<f64>()).abs() < 1e-10);
+        assert!((sea.momentum() - budget.impulse_ns.iter().sum::<DVec2>()).length() < 1e-7);
+        eprintln!(
+            "TMA inlet: {} modes, {:.4} variance retained",
+            stats.modes, stats.variance_fraction
+        );
+    }
+
+    #[test]
     fn invalid_boundaries_and_failed_substep_do_not_inject_water() {
         let mut sea = Coastal::new(tank(40, 8., Edge::Wall), env(), |_| water(1., 0.)).unwrap();
         let ocean = |e, w| Spectral::prescribed(e, 16, 32., &[w]).unwrap();
